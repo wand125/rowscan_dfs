@@ -34,20 +34,19 @@ impl<C: CutState> Board<C> {
                 continue;
             }
             for id in [pair, pair | 256] {
+                let mut flags = std::mem::take(&mut self.dirty[id]);
+                if flags == 0 {
+                    continue;
+                }
                 let c = self.end_pos[id] as usize;
-                let flags = self.dirty[id];
-                self.dirty[id] = 0;
-                for d in 0..4 {
-                    if flags & bit(d) == 0 {
-                        continue;
-                    }
+                if self.done[pair] == 0 {
+                    flags &= self.free(c);
+                }
+                while flags != 0 {
+                    let d = flags.trailing_zeros() as usize;
+                    flags &= flags - 1;
                     let q = self.neighbor(c, d);
-                    let eligible = if self.done[pair] != 0 {
-                        self.state(q) == 0
-                    } else {
-                        self.free(c) & bit(d) != 0
-                    };
-                    if eligible && self.state(q) == 0 && !self.boundary(q, opposite(d)) {
+                    if self.state(q) == 0 && !self.boundary(q, opposite(d)) {
                         self.fail_site(16);
                         return false;
                     }
@@ -117,7 +116,7 @@ mod tests {
         fn check<C: CutState>(escape: bool) {
             let wide = C::WIDE;
             let p = Puzzle::parse("---\n.1.\n2.2\n.1.\n---\n").unwrap();
-            let mut b = Board::<C>::new(&p);
+            let mut b = Board::<C>::new_unseeded(&p);
             let c = 2 * b.shared.stride + 2;
             if wide {
                 b.done.resize(67, 1);
