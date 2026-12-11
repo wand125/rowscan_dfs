@@ -139,6 +139,33 @@ For example, C5 is not degree propagation:
       ?              #        third edge becomes NoLine
 ```
 
+### One-ply corner lookahead
+
+After the ordinary worklist and region checks succeed, revisit changed unclaimed
+cells whose only two undecided edges form a permitted RD or DL corner. Such a
+cell can only use both edges or be unused. Try both lines, run the ordinary
+propagator once, and undo the entire hypothesis. On failure, mark the cell unused
+and resume ordinary propagation before checking another corner. Successful trials
+leave the parent unchanged. Trials never start another trial. This rule applies
+to the fixed-direction shortcut normal form. Constrained raw path enumeration
+uses its own degree rules.
+
+With `initial-corner-table` enabled, RD and DL are tested independently on a copy of
+the root after ordinary propagation. It records only failed directions. All
+workers sharing that orientation may consult the immutable table when an actual
+two-edge corner is consumed; a lost direction alone cannot force an open
+three- or four-edge cell unused.
+
+With `endpoint-corner-lookahead` (default), an unclaimed cell with only U closed
+enters a second queue when its L and R neighbors are active endpoints of
+different pairs. Drain this queue after ordinary propagation and the two-edge
+corner queue. Recheck the three shapes (LR, RD, DL) using the current endpoint
+labels and the orientation's clue permissions. Close a side if all remaining
+shapes exclude it. When LR is impossible and both downward corners remain,
+try RD and then DL, undoing each trial. On the first failure close that side
+and return to ordinary propagation. A cell can still be unused. The optional
+root failure table is consulted only by the two-edge rule.
+
 ## Active-end rules
 
 Normal end checks run initially on clue ends and after a labelled walk reaches
@@ -254,6 +281,11 @@ moves or end extensions.
 | K3 | Otherwise install the backward bans at the next diagonal cell, force missing outgoing Lines at `q`, and apply segment/walk checks. Advance by `(1,1)` for RD or `(1,-1)` for DL and repeat K2. | K |
 | K4 | If a newly formed anonymous segment closes back onto itself, reject the clue-less loop (R3). | D |
 
+At the selected scan cell, a one-edge endpoint with two free exits can require
+an RD or DL turn. If its next diagonal cell is blank and either edge required
+by K2 is already NoLine, that turn fails immediately. The search takes the
+remaining exit without creating a choice frame. If both turns fail, it rejects
+the state. This shortcut applies to unconstrained searches.
 ## Region-boundary crossing
 
 ### G1: dirty-end scheduling
