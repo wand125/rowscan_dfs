@@ -6,7 +6,17 @@ description = "Row-scan DFS solver for Numberlink"
 license = "MIT"
 
 [features]
-default = []
+endpoint-entry-lookahead = ["endpoint-corner-lookahead"]
+default = ["endpoint-entry-lookahead"]
+endpoint-corner-lookahead = ["corner-lookahead"]
+initial-corner-table = ["corner-lookahead"]
+corner-lookahead = []
+# Sample rim capacity during a native direction race, then reuse it on evidence.
+race-rim = []
+rim-owners = ["race-rim", "initial-rim"]
+owner-stats = ["rim-owners"]
+# Draw saturated rim crossings once at board initialization.
+initial-rim = []
 stats = []
 # Resumable single-worker browser API.
 browser = []

@@ -1,7 +1,7 @@
 use rowscan_dfs::{solve_query, solve_race_query, Options, Puzzle, SolutionQuery};
 use std::{env, fs, process, time::Instant};
 
-const USAGE: &str = "rowscan_dfs [--stats] [--threads N] [--log] [--race B] [--race-candidates N] [--direction K|--all-directions] [--cut N] [--memo BITS] [--diag-shortcut] [--max-solutions N] [--known-solution FILE] [--forbid-edge x1,y1,x2,y2] [--require-used x,y] [--answer] [--answer-json] FILE|URL";
+const USAGE: &str = "rowscan_dfs [--stats] [--threads N] [--log] [--race B] [--race-candidates N] [--direction K|--all-directions] [--cut N] [--memo BITS] [--diag-shortcut] [--max-solutions N] [--known-solution FILE] [--contact-period N] [--contact-recover] [--forbid-edge x1,y1,x2,y2] [--require-used x,y] [--answer] [--answer-json] FILE|URL\n       rowscan_dfs --check-contact-order SAVE.pzpr | --check-contact-order ANSWER FILE|URL";
 
 fn coordinates<const N: usize>(value: &str, option: &str) -> Result<[usize; N], String> {
     let error = || format!("{option} expects {N} comma-separated nonnegative coordinates");
@@ -21,7 +21,20 @@ fn coordinates<const N: usize>(value: &str, option: &str) -> Result<[usize; N], 
 }
 
 fn run() -> Result<(), String> {
-    let mut args = env::args().skip(1);
+    let argv:Vec<_>=env::args().skip(1).collect();
+    let check_only=argv.first().is_some_and(|s|s=="--check-contact-order");
+    if check_only && argv.len() == 2 {
+        let path = &argv[1];
+        let text = fs::read_to_string(path).map_err(|e| format!("{path}: {e}"))?;
+        let (puzzle, values, links) = Puzzle::decode_pzpr_answer(&text)
+            .map_err(|e| format!("{path}: {e}; for answer JSON also supply the puzzle"))?;
+        println!("{}", puzzle.check_contact_json(&links, &values)?);
+        return Ok(());
+    }
+    if check_only && argv.len()!=3 {
+        return Err("usage: rowscan_dfs --check-contact-order SAVE.pzpr or --check-contact-order ANSWER PUZZLE".into());
+    }
+    let mut args = argv.into_iter();
     let mut direction = None;
     let mut all = false;
     let mut race = None;
@@ -49,6 +62,11 @@ fn run() -> Result<(), String> {
                 }
                 query.max_solutions = Some(max);
             }
+            "--contact-period" => {
+                query.contact_period=args.next().ok_or("missing contact period")?.parse().map_err(|_|"invalid contact period")?;
+            }
+            "--contact-recover" => query.contact_recover=true,
+            "--check-contact-order" if check_only => known_file=Some(args.next().unwrap()),
             "--known-solution" => {
                 known_file = Some(args.next().ok_or("missing known solution file")?)
             }
@@ -165,7 +183,7 @@ fn run() -> Result<(), String> {
             }
             "-h" | "--help" => {
                 println!("{USAGE}");
-                println!("--max-solutions N stops at the Nth solution. --known-solution FILE stops at a differing answer (answer JSON).");
+                println!("--max-solutions N stops at the Nth solution. --known-solution FILE stops at a differing answer (answer JSON or a completed pzprv3 numlin file).");
                 println!("--forbid-edge and --require-used accept zero-based original (x,y) coordinates and may be repeated. These constraints use raw paths with shortcut rules and memo disabled.");
                 println!("Defaults: --cut 25 --memo 26; 0 disables either. Memo: 2^BITS 8-byte slots (26 = 512 MiB, 28 = 2 GiB), BITS 0..28. Diagonal shortcut defaults off.");
                 println!("Threads default to 1. Parallel first solution is the first published by any worker and may differ from serial order. Directions run sequentially. --log writes steal events to stderr.");
@@ -202,7 +220,7 @@ fn run() -> Result<(), String> {
         let text = fs::read_to_string(file).map_err(|e| e.to_string())?;
         let puzzle = Puzzle::parse(&text)?;
         let mut values = Vec::new();
-        if answer {
+        if answer || known_file.is_some() {
             for b in text.bytes().filter(u8::is_ascii_alphanumeric) {
                 let value = match b {
                     b'1'..=b'9' => u16::from(b - b'0'),
@@ -234,12 +252,22 @@ fn run() -> Result<(), String> {
     }
     if let Some(path) = known_file {
         let text = fs::read_to_string(&path).map_err(|e| format!("{path}: {e}"))?;
-        query.known_solution = Some(
-            puzzle
-                .parse_answer_json(&text)
-                .map_err(|e| format!("{path}: {e}"))?,
-        );
+        let text = text.trim_start_matches('\u{feff}');
+        let links = if text.lines().next().map(str::trim) == Some("pzprv3") {
+            let (embedded, labels, links) = Puzzle::decode_pzpr_answer(text)?;
+            if embedded != puzzle || labels != values {
+                return Err(format!("{path}: saved clues do not match the supplied puzzle"));
+            }
+            links
+        } else {
+            puzzle.parse_answer_json(text).map_err(|e| format!("{path}: {e}"))?
+        };
+        let diagnosis=puzzle.check_contact_json(&links,&values)?;
+        if check_only { println!("{diagnosis}"); return Ok(()); }
+        eprintln!("intended-contact-order {diagnosis}");
+        query.known_solution=Some(links);
     }
+    query.validate(&puzzle)?;
     let recommended = puzzle.recommended_direction();
     println!("recommended direction: {recommended}");
     let directions: Vec<_> = if all {
@@ -254,6 +282,9 @@ fn run() -> Result<(), String> {
             .map(|budget| solve_race_query(&puzzle, budget, &options, &query))
             .transpose()?;
         if let Some(ref race) = raced {
+            #[cfg(feature = "race-rim")]
+            println!("rim probe checks: {}\nrim probe hits: {}\nrim qualified: {}",
+                race.rim_checks_hits.0, race.rim_checks_hits.1, race.rim_checks_hits.1 != 0);
             for candidate in &race.candidates {
                 println!(
                     "[race] direction {}: steps {} progress {:.9} est {:.3}{}{}",
@@ -335,9 +366,18 @@ fn run() -> Result<(), String> {
             }
         }
     }
+    if query.contact_period!=0 {
+        eprintln!("period-stats {:?}",rowscan_dfs::contact_period_totals());
+    }
     Ok(())
 }
 fn main() {
+    #[cfg(feature = "owner-stats")]
+    struct Report;
+    #[cfg(feature = "owner-stats")]
+    impl Drop for Report { fn drop(&mut self) { eprintln!("rim owner [initial, live, only, label conflicts, reservation conflicts]: {:?}", rowscan_dfs::owner_counts()); } }
+    #[cfg(feature = "owner-stats")]
+    let _report = Report;
     if let Err(e) = run() {
         eprintln!("rowscan_dfs: {e}");
         process::exit(2);
