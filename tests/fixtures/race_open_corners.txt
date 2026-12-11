@@ -1,0 +1,72 @@
+ex1 budget 2
+recommended direction: 6
+[race] direction 0: steps 2 progress 0.000000000 est inf
+[race] direction 1: steps 2 progress 0.000000000 est inf
+[race] direction 2: steps 2 progress 0.000000000 est inf
+[race] direction 3: steps 2 progress 0.000000000 est inf
+[race] direction 4: steps 2 progress 0.000000000 est inf
+[race] direction 5: steps 2 progress 0.000000000 est inf
+[race] direction 6: steps 2 progress 0.000000000 est inf (recommended)
+[race] direction 7: steps 2 progress 0.000000000 est inf
+race budget: 2
+race steps: 16
+steps convention: includes selected candidate race work
+direction: 6
+steps: 722
+solutions: 1
+first-solution-has-empty: no
+{"width":15,"height":15,"links":[6,10,10,10,10,10,10,12,6,10,10,10,10,10,12,5,6,10,10,10,12,4,1,5,6,10,10,10,12,5,5,5,4,2,12,5,3,10,9,5,6,10,8,1,5,5,1,3,12,5,3,10,12,2,9,5,2,10,10,9,3,8,4,5,3,12,4,3,10,10,9,2,10,10,12,6,10,9,3,12,5,3,12,2,10,12,2,10,12,5,5,6,10,12,5,3,12,3,10,12,3,10,12,5,5,5,5,4,5,3,12,3,10,8,3,10,12,5,5,5,5,5,5,3,12,3,10,12,6,10,8,1,5,5,5,5,5,3,12,3,10,12,1,5,6,10,12,5,5,5,5,3,8,3,10,12,5,6,9,5,4,5,1,5,5,5,6,10,10,12,5,1,5,6,9,5,3,12,5,5,5,5,2,12,5,3,8,5,1,4,3,12,1,5,5,5,1,4,5,3,10,8,3,10,9,4,5,2,9,5,3,10,9,3,10,10,10,10,10,10,9,3,10,10,9]}
+ex1 budget 1
+recommended direction: 6
+[race] direction 0: steps 1173 progress 1.000000000 est 1173.000 (finished)
+[race] direction 1: steps 0 progress 0.000000000 est inf
+[race] direction 2: steps 0 progress 0.000000000 est inf
+[race] direction 3: steps 0 progress 0.000000000 est inf
+[race] direction 4: steps 0 progress 0.000000000 est inf
+[race] direction 5: steps 0 progress 0.000000000 est inf
+[race] direction 6: steps 0 progress 0.000000000 est inf (recommended)
+[race] direction 7: steps 0 progress 0.000000000 est inf
+race budget: 10000
+race steps: 1173
+steps convention: includes selected candidate race work
+direction: 0
+steps: 1173
+solutions: 1
+first-solution-has-empty: no
+{"width":15,"height":15,"links":[6,10,10,10,10,10,10,12,6,10,10,10,10,10,12,5,6,10,10,10,12,4,1,5,6,10,10,10,12,5,5,5,4,2,12,5,3,10,9,5,6,10,8,1,5,5,1,3,12,5,3,10,12,2,9,5,2,10,10,9,3,8,4,5,3,12,4,3,10,10,9,2,10,10,12,6,10,9,3,12,5,3,12,2,10,12,2,10,12,5,5,6,10,12,5,3,12,3,10,12,3,10,12,5,5,5,5,4,5,3,12,3,10,8,3,10,12,5,5,5,5,5,5,3,12,3,10,12,6,10,8,1,5,5,5,5,5,3,12,3,10,12,1,5,6,10,12,5,5,5,5,3,8,3,10,12,5,6,9,5,4,5,1,5,5,5,6,10,10,12,5,1,5,6,9,5,3,12,5,5,5,5,2,12,5,3,8,5,1,4,3,12,1,5,5,5,1,4,5,3,10,8,3,10,9,4,5,2,9,5,3,10,9,3,10,10,10,10,10,10,9,3,10,10,9]}
+ex3 budget 2
+recommended direction: 6
+[race] direction 0: steps 2 progress 0.000000000 est inf
+[race] direction 1: steps 2 progress 0.000000000 est inf
+[race] direction 2: steps 2 progress 0.000000000 est inf
+[race] direction 3: steps 2 progress 0.000000000 est inf
+[race] direction 4: steps 2 progress 0.000000000 est inf
+[race] direction 5: steps 2 progress 0.000000000 est inf
+[race] direction 6: steps 2 progress 0.000000000 est inf (recommended)
+[race] direction 7: steps 2 progress 0.000000000 est inf
+race budget: 2
+race steps: 16
+steps convention: includes selected candidate race work
+direction: 6
+steps: 69833
+solutions: 1
+first-solution-has-empty: no
+{"width":15,"height":15,"links":[6,10,10,10,10,10,10,12,6,10,10,10,10,10,12,5,6,10,10,12,2,12,1,5,6,8,6,10,12,5,5,5,2,12,3,12,3,10,9,5,6,9,4,5,5,5,3,12,3,12,3,10,10,10,9,1,6,9,5,5,5,4,3,12,3,10,10,10,10,10,10,9,6,9,5,5,3,12,3,10,8,6,10,10,12,2,10,9,4,5,5,4,3,10,10,10,9,2,12,3,10,10,10,9,5,5,3,10,10,10,10,10,12,3,10,10,10,10,12,5,3,10,10,12,6,10,12,3,10,10,10,10,12,1,5,6,10,12,5,5,4,3,8,6,10,10,8,3,12,5,5,4,5,5,5,3,10,10,9,6,10,10,12,5,5,5,5,5,5,3,10,8,6,10,9,2,12,5,5,5,5,5,1,3,8,6,10,9,6,10,12,5,1,5,5,5,3,10,10,10,9,2,10,9,4,5,3,10,9,5,3,10,10,10,10,10,10,10,10,9,3,10,10,10,9]}
+ex3 budget 1
+recommended direction: 6
+[race] direction 0: steps 10000 progress 0.111030579 est 90065.279
+[race] direction 1: steps 10000 progress 0.228670061 est 43731.129
+[race] direction 2: steps 10000 progress 0.030828833 est 324371.667
+[race] direction 3: steps 10000 progress 0.118560426 est 84345.176
+[race] direction 4: steps 10000 progress 0.094344854 est 105994.122
+[race] direction 5: steps 10000 progress 0.248023890 est 40318.697
+[race] direction 6: steps 10000 progress 0.369628906 est 27054.161 (recommended)
+[race] direction 7: steps 10000 progress 0.486357212 est 20561.019
+race budget: 10000
+race steps: 80000
+steps convention: includes selected candidate race work
+direction: 7
+steps: 71560
+solutions: 1
+first-solution-has-empty: no
+{"width":15,"height":15,"links":[6,10,10,10,10,10,10,12,6,10,10,10,10,10,12,5,6,10,10,12,2,12,1,5,6,8,6,10,12,5,5,5,2,12,3,12,3,10,9,5,6,9,4,5,5,5,3,12,3,12,3,10,10,10,9,1,6,9,5,5,5,4,3,12,3,10,10,10,10,10,10,9,6,9,5,5,3,12,3,10,8,6,10,10,12,2,10,9,4,5,5,4,3,10,10,10,9,2,12,3,10,10,10,9,5,5,3,10,10,10,10,10,12,3,10,10,10,10,12,5,3,10,10,12,6,10,12,3,10,10,10,10,12,1,5,6,10,12,5,5,4,3,8,6,10,10,8,3,12,5,5,4,5,5,5,3,10,10,9,6,10,10,12,5,5,5,5,5,5,3,10,8,6,10,9,2,12,5,5,5,5,5,1,3,8,6,10,9,6,10,12,5,1,5,5,5,3,10,10,10,9,2,10,9,4,5,3,10,9,5,3,10,10,10,10,10,10,10,10,9,3,10,10,10,9]}
