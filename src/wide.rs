@@ -117,7 +117,7 @@ mod tests {
         fn check<C: CutState>(escape: bool) {
             let wide = C::WIDE;
             let p = Puzzle::parse("---\n.1.\n2.2\n.1.\n---\n").unwrap();
-            let mut b = Board::<C>::new(&p);
+            let mut b = Board::<C>::new_unseeded(&p);
             let c = 2 * b.shared.stride + 2;
             if wide {
                 b.done.resize(67, 1);
