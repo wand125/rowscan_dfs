@@ -19,6 +19,30 @@ cargo test --release
 cargo clippy --release --all-targets --all-features -- -D warnings
 ```
 
+The default build probes two-edge corners and selected three-edge cells whose
+left and right neighbors are active endpoints of different pairs. Both use
+one-ply lookahead in the current scan orientation. The default build also checks
+entries from moved numbered ends as described below. The initial corner table is
+off by default.
+
+| Cargo flags | Lookahead rules |
+| --- | --- |
+| (default) | Two-edge corners, selected three-edge cells and the two-cell numbered-end entry check |
+| `--no-default-features --features endpoint-corner-lookahead` | Two-edge corners and selected three-edge cells |
+| `--features initial-corner-table` | Default lookahead, plus a root failure table for two-edge corners |
+| `--no-default-features --features corner-lookahead` | Two-edge corners only |
+| `--no-default-features` | Original propagation |
+
+The endpoint entry check runs after ordinary and corner propagation settle. For a
+numbered end with two exits, it rules out turns blocked at the next diagonal.
+For an exit into an untouched blank, it checks the possible continuations. If
+exactly one continuation remains, it checks the next cell as well. Reaching
+the mate or a partially drawn anonymous line keeps the exit open. When only
+one exit survives, the solver draws it and resumes propagation.
+
+The raw edge/cell-constrained query uses ordinary degree propagation in every
+configuration.
+
 Tests include independent answer validation and deterministic randomized checks
 across all eight directions, pruning options, memo settings, parallel searches,
 and direction races.
@@ -221,6 +245,9 @@ undirected Lines/NoLines and evaluations. Branch edges are excluded; nested
 calls restore attribution. `counter` rows report walks, contour visits,
 worklist pops, label writes, trail entries and peak trail length. Cut capacity
 updates/undo records are zero because capacities are recomputed at checks.
+Work counters include propagation inside one-ply trials. Per-rule contradiction
+counts and failure-site counts record failures returned to the search. Root
+corner probes run on a separate scratch board with independent counters.
 `detail` is a non-additive walker summary; `failure` identifies the originating
 rule/site. Parallel counters sum across workers, except trail peak which takes
 the maximum. Solution exhaustion is not a contradiction.
@@ -331,3 +358,33 @@ The SAT driver's clockwise-rotation numbering maps to rowscan directions
 `cargo test --release --manifest-path tools/transform-check/Cargo.toml` from this
 crate. That isolated harness uses the sibling original solver as a dev dependency;
 the library itself remains dependency-free.
+
+
+## Checking an intended wiring
+
+A completed Numberlink save from PuzPre (ぱずぷれ) already contains both the
+clues and the wiring. Save as a pzprv3 text file and check it directly:
+
+```sh
+rowscan_dfs --check-contact-order reference/contact-order-answer.pzpr
+```
+
+For a differing-answer search, use `--known-solution SAVE.pzpr PUZZLE`;
+the saved clues must match the supplied puzzle. Alternatively, supply the puzzle **and a completed wiring** in the JSON format printed by
+`--answer-json` (width, height and row-major links). For example:
+
+```sh
+rowscan_dfs --check-contact-order reference/contact-order-answer.json 'p?numlin/4/4/j2j12j1'
+```
+
+This validates the wiring and checks how pairs of differently numbered paths
+touch, without running DFS. A finding identifies the two labels and contact
+cells. A non-null `alternative` is a validated rewiring with more empty cells.
+A clear report only means this check found no matching pair. For a general
+alternative-solution search, use `--known-solution`.
+
+During enumeration, use `--contact-period 400 --contact-recover` to check
+numbered arms on partial boards. After a rejection, DFS backtracks and checks
+the same pair on the next eligible board. Once that pair passes, the usual
+interval resumes. Both options are off by default. A wiring that reaches
+completion is returned without a further contact-order check.

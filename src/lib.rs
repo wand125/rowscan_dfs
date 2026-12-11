@@ -1,5 +1,7 @@
 //! Row-major Numberlink enumeration; see README.md for usage, DESIGN.md for architecture, and RULES.md for the shortcut normal form.
 mod io;
+mod contact_check;
+pub use search::contact_period_totals;
 mod search;
 #[cfg(feature = "browser")]
 pub use search::BrowserSearch;
