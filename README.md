@@ -19,6 +19,30 @@ cargo test --release
 cargo clippy --release --all-targets --all-features -- -D warnings
 ```
 
+The default build probes two-edge corners and selected three-edge cells whose
+left and right neighbors are active endpoints of different pairs. Both use
+one-ply lookahead in the current scan orientation. The default build also checks
+entries from moved numbered ends as described below. The initial corner table is
+off by default.
+
+| Cargo flags | Lookahead rules |
+| --- | --- |
+| (default) | Two-edge corners, selected three-edge cells and the two-cell numbered-end entry check |
+| `--no-default-features --features endpoint-corner-lookahead` | Two-edge corners and selected three-edge cells |
+| `--features initial-corner-table` | Default lookahead, plus a root failure table for two-edge corners |
+| `--no-default-features --features corner-lookahead` | Two-edge corners only |
+| `--no-default-features` | Original propagation |
+
+The endpoint entry check runs after ordinary and corner propagation settle. For a
+numbered end with two exits, it rules out turns blocked at the next diagonal.
+For an exit into an untouched blank, it checks the possible continuations. If
+exactly one continuation remains, it checks the next cell as well. Reaching
+the mate or a partially drawn anonymous line keeps the exit open. When only
+one exit survives, the solver draws it and resumes propagation.
+
+The raw edge/cell-constrained query uses ordinary degree propagation in every
+configuration.
+
 Tests include independent answer validation and deterministic randomized checks
 across all eight directions, pruning options, memo settings, parallel searches,
 and direction races.
@@ -77,6 +101,75 @@ a scan direction chosen automatically by the clue-position heuristic.
 | `--cube-json FILE` | Write the SAT cube JSON described below. |
 | `--cube-probes P` | Estimate cube weights with P deterministic random probes per cube; default 0. Requires cube mode. |
 | `-h`, `--help` | Show usage and defaults. |
+
+Build with `--features initial-rim` to draw provable crossings before the first
+search step. This also works with a fixed direction. When distinct numbered
+paths need every cell of a straight cut to the rim, the solver draws both
+perpendicular edges at each ordinary cell in the cut. Possible owners are
+narrowed during this initial deduction. For example, on the 25×25 perimeter
+puzzle the leftmost cell of row 17 must carry line 1 vertically. Its reserved
+slot can then help prove another crossing. The board retains the drawn edges;
+new anonymous segments acquire a number through ordinary propagation.
+
+Use `--features initial-rim,race-rim` to combine initial crossings with the
+sampled check below. The two features can be measured independently.
+
+Build with `cargo build --release --features rim-owners` to enable both rules
+and keep proven owners during search. At startup, a slot with one possible
+owner is reserved for that number. During a race check, if the missing paths
+exactly fill the remaining slots, their order along the rim fixes their order
+along the ray. The solver reserves those cells and draws their perpendicular
+edges. Assigning a reserved cell to another number or marking it unused rejects
+the branch. Backtracking restores the previous reservations.
+
+### Optional fragment-aware cuts
+
+Build with `cargo build --release --features race-cut` and use `--race 1`
+with a nonzero cut interval. This feature is independent of `race-rim`.
+Use `--features rim-owners,race-cut` to combine them. Fixed-direction runs,
+constrained searches and `--diag-shortcut` retain the ordinary cut rule.
+
+During the first 10,000 steps per direction, one in eight successful cut
+checks also tests a stronger bound without changing the board. Only samples
+from the winner count. At least five hits and a hit rate of 1% or more
+enable the rule for the continuation, including work donated to other workers.
+The library reports sampled checks, hits and eligibility in `RaceOutcome::cut_probe`.
+Repeated checks count separately. A winner may already have finished during the race.
+
+An anonymous path must eventually belong to one pair. Even if it crosses
+a row or column boundary repeatedly, it can supply only one odd crossing,
+and only when its tips are on opposite sides. A shortage rejects the branch.
+When demand exactly fills the available crossings, every undecided edge
+across that boundary must be drawn. Either deduction counts as one hit
+per sampled check. Steps can change after the race.
+
+### Optional rim probe
+
+Build with `cargo build --release --features race-rim` to sample an additional
+perimeter rule during a native direction race, for example
+`rowscan_dfs --race 1 --threads 8 reference/ex3.txt`. The probe checks the
+first eligible position and then every 400 eligible visits in each candidate.
+It considers straight rays of up to five cells between a numbered endpoint
+and the edge of the board. If alternating rim contacts require more lines to
+cross a ray than can fit, the position fails. When each cell must carry a
+different crossing line, the solver draws the missing perpendicular edges.
+
+The CLI reports the total sampled positions and hits across the directions
+and rounds that ran. One hit means a new edge or a contradiction in a sampled
+position. With `rim-owners`, a new reservation also counts as a hit.
+Any hit qualifies the rule for the winning direction's continuation,
+including work donated to other threads. With zero hits the continuation skips
+the rule. Direction selection still uses the normal progress estimate.
+Fixed-direction searches and searches with explicit wiring constraints skip
+the probe. Short probe budgets can miss rare hits.
+
+For regression testing, run `cargo test --release` and the feature configurations `initial-rim`, `race-rim`,
+`initial-rim,race-rim` and `rim-owners` using `cargo test --release --features FEATURES`. The feature tests exercise a
+saturated slot, an impossible crossing, a repeated check, and qualification
+by a losing candidate. To benchmark a larger case explicitly, enable the
+feature and run `--race 1 --threads 8 --cut 25 --memo 26 --max-solutions 2`
+on the [25×25 perimeter puzzle](https://puzz.link/p?numlin/25/25/ra1zp9zm3zhbn5jandj7uczznelbzzieldyczg8w6zzx7zu2i9zzzx6zu8m4p5zzzm3124t).
+Record probe checks, hits, selected direction and total elapsed time.
 
 Direction racing retains up to eight separate memo tables, so its nominal table
 memory can reach 4 GiB at the default memo setting. Losing tables are released
@@ -221,6 +314,9 @@ undirected Lines/NoLines and evaluations. Branch edges are excluded; nested
 calls restore attribution. `counter` rows report walks, contour visits,
 worklist pops, label writes, trail entries and peak trail length. Cut capacity
 updates/undo records are zero because capacities are recomputed at checks.
+Work counters include propagation inside one-ply trials. Per-rule contradiction
+counts and failure-site counts record failures returned to the search. Root
+corner probes run on a separate scratch board with independent counters.
 `detail` is a non-additive walker summary; `failure` identifies the originating
 rule/site. Parallel counters sum across workers, except trail peak which takes
 the maximum. Solution exhaustion is not a contradiction.
@@ -331,3 +427,33 @@ The SAT driver's clockwise-rotation numbering maps to rowscan directions
 `cargo test --release --manifest-path tools/transform-check/Cargo.toml` from this
 crate. That isolated harness uses the sibling original solver as a dev dependency;
 the library itself remains dependency-free.
+
+
+## Checking an intended wiring
+
+A completed Numberlink save from PuzPre (ぱずぷれ) already contains both the
+clues and the wiring. Save as a pzprv3 text file and check it directly:
+
+```sh
+rowscan_dfs --check-contact-order reference/contact-order-answer.pzpr
+```
+
+For a differing-answer search, use `--known-solution SAVE.pzpr PUZZLE`;
+the saved clues must match the supplied puzzle. Alternatively, supply the puzzle **and a completed wiring** in the JSON format printed by
+`--answer-json` (width, height and row-major links). For example:
+
+```sh
+rowscan_dfs --check-contact-order reference/contact-order-answer.json 'p?numlin/4/4/j2j12j1'
+```
+
+This validates the wiring and checks how pairs of differently numbered paths
+touch, without running DFS. A finding identifies the two labels and contact
+cells. A non-null `alternative` is a validated rewiring with more empty cells.
+A clear report only means this check found no matching pair. For a general
+alternative-solution search, use `--known-solution`.
+
+During enumeration, use `--contact-period 400 --contact-recover` to check
+numbered arms on partial boards. After a rejection, DFS backtracks and checks
+the same pair on the next eligible board. Once that pair passes, the usual
+interval resumes. Both options are off by default. A wiring that reaches
+completion is returned without a further contact-order check.

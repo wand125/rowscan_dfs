@@ -1,6 +1,17 @@
+#[path = "support/cli.rs"]
+mod cli;
 mod support;
 use rowscan_dfs::{solve_race, solve_with, Options, Puzzle};
 use std::process::Command;
+
+fn same_rules_as_fixed_direction(race: &rowscan_dfs::RaceOutcome) -> bool {
+    #[cfg(feature = "race-cut")]
+    if race.cut_probe.2 { return false; }
+    #[cfg(feature = "race-rim")]
+    { race.rim_checks_hits.1 == 0 }
+    #[cfg(not(feature = "race-rim"))]
+    { let _ = race; true }
+}
 
 #[test]
 fn random_races_preserve_selected_search() {
@@ -27,11 +38,9 @@ fn random_races_preserve_selected_search() {
                 assert_eq!(raced.outcome.solutions, serial.solutions, "seed {seed}");
                 // outcome.steps includes the winner's raced work exactly once.
                 let continuation_steps = raced.outcome.steps - winner.steps;
-                assert_eq!(
-                    continuation_steps + winner.steps,
-                    serial.steps,
-                    "seed {seed}"
-                );
+                if same_rules_as_fixed_direction(&raced) {
+                    assert_eq!(continuation_steps + winner.steps, serial.steps, "seed {seed}");
+                }
                 paused += usize::from(!winner.finished);
                 assert_eq!(
                     raced.race_steps,
@@ -86,7 +95,7 @@ fn memo_diag_adaptive_and_completed() {
                 },
             );
             assert_eq!(race.outcome.solutions, serial.solutions);
-            if threads == 1 {
+            if threads == 1 && same_rules_as_fixed_direction(&race) {
                 assert_eq!(race.outcome.steps, serial.steps);
                 assert_eq!(race.outcome.memo_hits, serial.memo_hits);
                 assert_eq!(race.outcome.memo_stores, serial.memo_stores);
@@ -136,7 +145,7 @@ fn frontier_width_limits_race_candidates() {
                         },
                     );
                     assert_eq!(race.outcome.solutions, serial.solutions);
-                    if threads == 1 {
+                    if threads == 1 && same_rules_as_fixed_direction(&race) {
                         assert_eq!(race.outcome.steps, serial.steps);
                         assert_eq!(race.outcome.memo_hits, serial.memo_hits);
                         assert_eq!(race.outcome.memo_stores, serial.memo_stores);
@@ -152,7 +161,17 @@ fn frontier_width_limits_race_candidates() {
 #[test]
 fn cli_zero_candidates_preserves_existing_output() {
     // Captured before candidate filtering was added. Only wall-clock lines vary.
-    let expected = include_str!("fixtures/race_all_candidates.txt");
+    #[cfg(not(feature = "race-rim"))]
+    let expected = if cfg!(feature = "endpoint-entry-lookahead") {
+        include_str!("fixtures/race_endpoint_entries.txt")
+    } else if cfg!(feature = "endpoint-corner-lookahead") {
+        include_str!("fixtures/race_endpoint_corners.txt")
+    } else if cfg!(feature = "corner-lookahead") {
+        include_str!("fixtures/race_open_corners.txt")
+    } else {
+        include_str!("fixtures/race_all_candidates.txt")
+    };
+    let mut implicit_output = None;
     for explicit_zero in [false, true] {
         let mut actual = String::new();
         for name in ["ex1", "ex3"] {
@@ -178,7 +197,7 @@ fn cli_zero_candidates_preserves_existing_output() {
                     .output()
                     .unwrap();
                 assert!(output.status.success());
-                assert!(output.stderr.is_empty());
+                cli::assert_cli_stderr(&output.stderr);
                 actual.push_str(&format!("{name} budget {budget}\n"));
                 for line in String::from_utf8(output.stdout).unwrap().lines() {
                     if !["race elapsed:", "total elapsed:", "elapsed:"]
@@ -191,7 +210,25 @@ fn cli_zero_candidates_preserves_existing_output() {
                 }
             }
         }
+        #[cfg(not(any(feature = "race-rim", feature = "race-cut")))]
         assert_eq!(actual.as_bytes(), expected.as_bytes());
+        #[cfg(all(feature = "race-cut", not(feature = "race-rim")))]
+        {
+            // Probe output and complete wiring must still match. Only the
+            // continuation step count can change when the stronger cut fires.
+            let stable = |text: &str| text.lines()
+                .filter(|s| !s.starts_with("steps: "))
+                .collect::<Vec<_>>().join("\n");
+            assert_eq!(stable(&actual), stable(expected));
+            assert_eq!(actual.matches("\nsteps: ").count(), 4);
+        }
+        #[cfg(feature = "race-rim")]
+        assert_eq!(actual.matches("rim probe hits:").count(), 4);
+        if let Some(implicit) = implicit_output.as_ref() {
+            assert_eq!(&actual, implicit);
+        } else {
+            implicit_output = Some(actual);
+        }
     }
 }
 

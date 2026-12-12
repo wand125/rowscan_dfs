@@ -1,3 +1,5 @@
+#[path = "support/cli.rs"]
+mod cli;
 use std::process::Command;
 #[test]
 fn cube_cli_validation_and_determinism() {
@@ -30,7 +32,7 @@ fn cube_cli_validation_and_determinism() {
             .output()
             .unwrap();
         assert!(r.status.success(), "{:?}", r);
-        assert!(r.stderr.is_empty());
+        cli::assert_cli_stderr(&r.stderr);
         assert!(String::from_utf8(r.stdout)
             .unwrap()
             .contains("cube solutions:"));
