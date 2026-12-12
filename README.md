@@ -122,6 +122,29 @@ along the ray. The solver reserves those cells and draws their perpendicular
 edges. Assigning a reserved cell to another number or marking it unused rejects
 the branch. Backtracking restores the previous reservations.
 
+### Optional fragment-aware cuts
+
+Build with `cargo build --release --features race-cut` and use `--race 1`
+with a nonzero cut interval. This feature is independent of `race-rim`.
+Use `--features rim-owners,race-cut` to combine them. Fixed-direction runs,
+constrained searches and `--diag-shortcut` retain the ordinary cut rule.
+
+During the first 10,000 steps per direction, one in eight successful cut
+checks also tests a stronger bound without changing the board. Only samples
+from the winner count. At least five hits and a hit rate of 1% or more
+enable the rule for the continuation, including work donated to other workers.
+The library reports sampled checks, hits and eligibility in `RaceOutcome::cut_probe`.
+Repeated checks count separately. A winner may already have finished during the race.
+
+An anonymous path must eventually belong to one pair. Even if it crosses
+a row or column boundary repeatedly, it can supply only one odd crossing,
+and only when its tips are on opposite sides. A shortage rejects the branch.
+When demand exactly fills the available crossings, every undecided edge
+across that boundary must be drawn. Either deduction counts as one hit
+per sampled check. Steps can change after the race.
+
+### Optional rim probe
+
 Build with `cargo build --release --features race-rim` to sample an additional
 perimeter rule during a native direction race, for example
 `rowscan_dfs --race 1 --threads 8 reference/ex3.txt`. The probe checks the
