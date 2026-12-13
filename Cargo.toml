@@ -7,7 +7,7 @@ license = "MIT"
 
 [features]
 endpoint-entry-lookahead = ["endpoint-corner-lookahead"]
-default = ["endpoint-entry-lookahead"]
+default = ["endpoint-entry-lookahead", "race-cut", "rim-owners"]
 endpoint-corner-lookahead = ["corner-lookahead"]
 initial-corner-table = ["corner-lookahead"]
 corner-lookahead = []

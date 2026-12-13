@@ -102,7 +102,11 @@ a scan direction chosen automatically by the clue-position heuristic.
 | `--cube-probes P` | Estimate cube weights with P deterministic random probes per cube; default 0. Requires cube mode. |
 | `-h`, `--help` | Show usage and defaults. |
 
-Build with `--features initial-rim` to draw provable crossings before the first
+The default build enables `endpoint-entry-lookahead`, `race-cut` and
+`rim-owners`. For a baseline with only the lookahead, build with
+`--no-default-features --features endpoint-entry-lookahead`.
+
+The `initial-rim` feature draws provable crossings before the first
 search step. This also works with a fixed direction. When distinct numbered
 paths need every cell of a straight cut to the rim, the solver draws both
 perpendicular edges at each ordinary cell in the cut. Possible owners are
@@ -110,22 +114,19 @@ narrowed during this initial deduction. A reserved slot can help prove
 another crossing. The board retains the drawn edges, and
 new anonymous segments acquire a number through ordinary propagation.
 
-Use `--features initial-rim,race-rim` to combine initial crossings with the
-sampled check below. The two features can be measured independently.
-
-Build with `cargo build --release --features rim-owners` to enable both rules
-and keep proven owners during search. At startup, a slot with one possible
+The `rim-owners` feature enables both `initial-rim` and the `race-rim`
+probe described below. It keeps proven owners during search. At startup, a slot with one possible
 owner is reserved for that number. During a race check, if the missing paths
 exactly fill the remaining slots, their order along the rim fixes their order
 along the ray. The solver reserves those cells and draws their perpendicular
 edges. Assigning a reserved cell to another number or marking it unused rejects
 the branch. Backtracking restores the previous reservations.
 
-### Optional fragment-aware cuts
+### Fragment-aware cuts
 
-Build with `cargo build --release --features race-cut` and use `--race 1`
-with a nonzero cut interval. This feature is independent of `race-rim`.
-Use `--features rim-owners,race-cut` to combine them. Fixed-direction runs,
+The `race-cut` feature takes effect during a direction race (for example
+`--race 1`) with a nonzero cut interval. It is independent of `race-rim`.
+Fixed-direction runs,
 constrained searches and `--diag-shortcut` retain the ordinary cut rule.
 
 During the first 10,000 steps per direction, one in eight successful cut
@@ -142,9 +143,9 @@ When demand exactly fills the available crossings, every undecided edge
 across that boundary must be drawn. Either deduction counts as one hit
 per sampled check. Steps can change after the race.
 
-### Optional rim probe
+### Rim probe
 
-Build with `cargo build --release --features race-rim` to sample an additional
+The `race-rim` feature samples an additional
 perimeter rule during a native direction race, for example
 `rowscan_dfs --race 1 --threads 8 reference/ex3.txt`. The probe checks the
 first eligible position and then every 400 eligible visits in each candidate.
@@ -163,7 +164,9 @@ Fixed-direction searches and searches with explicit wiring constraints skip
 the probe. Short probe budgets can miss rare hits.
 
 For regression testing, run `cargo test --release` and the feature configurations `initial-rim`, `race-rim`,
-`initial-rim,race-rim` and `rim-owners` using `cargo test --release --features FEATURES`. The feature tests exercise a
+`initial-rim,race-rim` and `rim-owners` using
+`cargo test --release --no-default-features --features endpoint-entry-lookahead,FEATURES`.
+The feature tests exercise a
 saturated slot, an impossible crossing, a repeated check, and qualification
 by a losing candidate. The initial crossing tests generate boards with one
 to five parallel lanes and check the forced edges and owners in all eight
