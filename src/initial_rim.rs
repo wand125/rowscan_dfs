@@ -203,37 +203,43 @@ impl<C: CutState> Board<C> {
 mod tests {
     use super::*;
     use crate::Puzzle;
+    use crate::search::NoCut;
+
     #[test]
-    fn nested_crossings_fix_eleven_cells_and_their_owners() {
-        let (p,original_labels)=Puzzle::decode_url("https://puzz.link/p?numlin/25/25/ra1zp9zm3zhbn5jandj7uczznelbzzieldyczg8w6zzx7zu2i9zzzx6zu8m4p5zzzm3124t").unwrap();
-        let b = Board::<super::super::NoCut>::new_unseeded(&p);
-        let slots = b.initial_rim_slots();
-        assert_eq!(slots.len(), 11);
-        for (x, y, axis, k) in [
-            (1, 17, 5, 1),
-            (24, 3, 5, 1),
-            (25, 3, 5, 2),
-            (23, 2, 10, 1),
-            (23, 1, 10, 2),
-            (3, 22, 5, 2),
-            (2, 22, 5, 1),
-            (1, 22, 5, 3),
-            (4, 23, 10, 2),
-            (4, 24, 10, 1),
-            (4, 25, 10, 3),
-        ] {
-            let c = y * b.shared.stride + x;
-            let &(_, actual, set) = slots.iter().find(|&&(cell, _, _)| cell == c).unwrap();
-            assert_eq!(actual, axis);
-            assert!(
-                set.len() == 1 && set.contains(1 + original_labels.iter().position(|&label| label == k).unwrap()),
-                "wrong owner at ({x},{y})"
-            );
-        }
-        let seeded = Board::<super::super::NoCut>::new(&p);
-        assert!(seeded.consistent);
-        for (c, axis, _) in slots {
-            assert_eq!(seeded.edges(c) & axis, axis);
+    fn nested_crossings_fix_lanes_and_their_owners() {
+        // The top pair ends just above a stack of full-width lanes. Each
+        // lane has to cross the ray below it, in boundary order.
+        const N: usize = 9;
+        for lanes in 1..=5 {
+            let mut p = Puzzle {
+                width: N,
+                height: N,
+                pairs: 1 + lanes,
+                cells: vec![0; N * N],
+            };
+            p.cells[N / 2] = 1;
+            p.cells[(N - 1 - lanes) * N + N / 2] = 1;
+            for i in 0..lanes {
+                let row = (N - lanes + i) * N;
+                p.cells[row] = (i + 2) as u16;
+                p.cells[row + N - 1] = (i + 2) as u16;
+            }
+            for d in 0..8 {
+                let q = p.transformed(d);
+                let raw = Board::<NoCut>::new_unseeded(&q);
+                let slots = raw.initial_rim_slots();
+                let seeded = Board::<NoCut>::new(&q);
+                assert!(seeded.consistent);
+                for i in 0..lanes {
+                    let (x, y) = p.transform_xy((N / 2, N - lanes + i), d);
+                    let cell = (y + 1) * raw.shared.stride + x + 1;
+                    let axis = if d & 1 == 0 { 10 } else { 5 };
+                    let &(_, actual, set) = slots.iter().find(|s| s.0 == cell).unwrap();
+                    assert_eq!(actual, axis);
+                    assert!(set.len() == 1 && set.contains(i + 2));
+                    assert_eq!(seeded.edges(cell) & axis, axis);
+                }
+            }
         }
     }
 }

@@ -106,9 +106,8 @@ Build with `--features initial-rim` to draw provable crossings before the first
 search step. This also works with a fixed direction. When distinct numbered
 paths need every cell of a straight cut to the rim, the solver draws both
 perpendicular edges at each ordinary cell in the cut. Possible owners are
-narrowed during this initial deduction. For example, on the 25×25 perimeter
-puzzle the leftmost cell of row 17 must carry line 1 vertically. Its reserved
-slot can then help prove another crossing. The board retains the drawn edges;
+narrowed during this initial deduction. A reserved slot can help prove
+another crossing. The board retains the drawn edges, and
 new anonymous segments acquire a number through ordinary propagation.
 
 Use `--features initial-rim,race-rim` to combine initial crossings with the
@@ -166,10 +165,10 @@ the probe. Short probe budgets can miss rare hits.
 For regression testing, run `cargo test --release` and the feature configurations `initial-rim`, `race-rim`,
 `initial-rim,race-rim` and `rim-owners` using `cargo test --release --features FEATURES`. The feature tests exercise a
 saturated slot, an impossible crossing, a repeated check, and qualification
-by a losing candidate. To benchmark a larger case explicitly, enable the
-feature and run `--race 1 --threads 8 --cut 25 --memo 26 --max-solutions 2`
-on the [25×25 perimeter puzzle](https://puzz.link/p?numlin/25/25/ra1zp9zm3zhbn5jandj7uczznelbzzieldyczg8w6zzx7zu2i9zzzx6zu8m4p5zzzm3124t).
-Record probe checks, hits, selected direction and total elapsed time.
+by a losing candidate. The initial crossing tests generate boards with one
+to five parallel lanes and check the forced edges and owners in all eight
+orientations. For larger inputs, record probe checks, hits, selected direction
+and total elapsed time.
 
 Direction racing retains up to eight separate memo tables, so its nominal table
 memory can reach 4 GiB at the default memo setting. Losing tables are released
