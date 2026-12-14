@@ -252,6 +252,9 @@ macro_rules! search_loop {
                     $self.choose(c, zero, false);
                     $good = propagate_optional!($self, $DIAG);
                     continue;
+                } else if cfg!(feature = "race-cut") && $self.consistent && $self.remaining == 0 {
+                    // The cut completed the last pair. Use the normal D4 check.
+                    continue;
                 } else if C::ENABLED && !$self.consistent {
                     $self.contradictions += 1;
                 } else {
@@ -376,14 +379,24 @@ impl CutState for NoCut {
     }
 }
 
+#[cfg(feature = "race-cut")]
+#[path = "fragment_cut.rs"]
+mod fragment_cut;
+
 #[derive(Clone)]
 struct CutCapacity {
     interval: usize,
+    #[cfg(feature = "race-cut")]
+    fragment: fragment_cut::Mode,
 }
 impl CutState for CutCapacity {
     const ENABLED: bool = true;
     fn new(_: &Puzzle) -> Self {
-        Self { interval: 0 }
+        Self {
+            interval: 0,
+            #[cfg(feature = "race-cut")]
+            fragment: fragment_cut::Mode::Off,
+        }
     }
     fn data(&self) -> &Self {
         self
@@ -2370,17 +2383,22 @@ impl<C: CutState> Board<C> {
     // Keep the full-board cut scan out of x86's per-cell cursor dispatch.
     #[cfg_attr(target_arch = "x86_64", inline(never))]
     fn cut_capacity_ok(&mut self) -> bool {
+        #[cfg(feature = "race-cut")]
+        if C::ENABLED && matches!(self.pruning.data().fragment, fragment_cut::Mode::Active) {
+            return self.enforce_cut();
+        }
         let good = self.cut_capacity_scanned_ok();
         #[cfg(test)]
         assert_eq!(good, self.cut_capacity_recomputed_ok());
+        #[cfg(feature = "race-cut")]
+        if C::ENABLED && good {
+            self.sample_cut();
+        }
         good
     }
 
-    fn cut_capacity_scanned_ok(&mut self) -> bool {
-        #[cfg(feature = "stats")]
-        {
-            self.stats.cut_checks += 1;
-        }
+    #[inline(always)]
+    fn cut_demand(&self) -> ([i16; 66], [i16; 66]) {
         // D: current ends of incomplete pairs, including anonymous bridges
         // above the frontier. Recompute only at checks; no mutation or undo.
         let mut dx = [0i16; 66];
@@ -2398,6 +2416,16 @@ impl<C: CutState> Board<C> {
             dy[ay.min(by)] += 1;
             dy[ay.max(by)] -= 1;
         }
+        (dx, dy)
+    }
+
+    fn cut_capacity_scanned_ok(&mut self) -> bool {
+        #[cfg(feature = "stats")]
+        {
+            self.stats.cut_checks += 1;
+        }
+        let (dx, dy) = self.cut_demand();
+        let s = self.shared.stride;
         let mut cx = [0i16; 66];
         let mut cy = [0i16; 66];
         for (y, capacity_y) in cy
@@ -2602,22 +2630,27 @@ impl<C: CutState> Board<C> {
         let s = self.shared.stride;
         let mut c = self.cursor as usize;
         while c < (self.shared.height + 1) * s {
-            let v = self.state(c);
-            let lines = self.edges(c) & 15;
             if C::ENABLED {
                 let x = c % s;
                 if x > 0
                     && x <= self.shared.width
                     && (x - 1).is_multiple_of(self.pruning.data().interval)
-                    && !self.cut_capacity_ok()
                 {
-                    // A failed scan check is an attempted search step, just like
-                    // a branch rejected before its first edge can be placed.
-                    self.steps += 1;
-                    self.fail();
-                    return None;
+                    if !self.cut_capacity_ok() {
+                        // A failed scan check counts as one attempted step.
+                        self.steps += 1;
+                        self.fail();
+                        return None;
+                    }
+                    #[cfg(feature = "race-cut")]
+                    if self.remaining == 0 {
+                        return None;
+                    }
                 }
             }
+            // A saturated cut may have changed the current cell.
+            let v = self.state(c);
+            let lines = self.edges(c) & 15;
             if v & INSIDE == 0 && (active(v) || lines & lines.wrapping_sub(1) == 0) {
                 return Some((c, v == 0 && lines == 0));
             }
@@ -2745,7 +2778,7 @@ impl<C: CutState> Board<C> {
             return !self.has_anonymous_lines();
         }
         let Some((c, zero)) = self.next_cell() else {
-            return false;
+            return self.consistent && self.remaining == 0 && !self.has_anonymous_lines();
         };
         for alternative in [false, true] {
             let mut child = self.snapshot();

@@ -5,6 +5,8 @@ use rowscan_dfs::{solve_race, solve_with, Options, Puzzle};
 use std::process::Command;
 
 fn same_rules_as_fixed_direction(race: &rowscan_dfs::RaceOutcome) -> bool {
+    #[cfg(feature = "race-cut")]
+    if race.cut_probe.2 { return false; }
     #[cfg(feature = "race-rim")]
     { race.rim_checks_hits.1 == 0 }
     #[cfg(not(feature = "race-rim"))]
@@ -208,8 +210,18 @@ fn cli_zero_candidates_preserves_existing_output() {
                 }
             }
         }
-        #[cfg(not(feature = "race-rim"))]
+        #[cfg(not(any(feature = "race-rim", feature = "race-cut")))]
         assert_eq!(actual.as_bytes(), expected.as_bytes());
+        #[cfg(all(feature = "race-cut", not(feature = "race-rim")))]
+        {
+            // Probe output and complete wiring must still match. Only the
+            // continuation step count can change when the stronger cut fires.
+            let stable = |text: &str| text.lines()
+                .filter(|s| !s.starts_with("steps: "))
+                .collect::<Vec<_>>().join("\n");
+            assert_eq!(stable(&actual), stable(expected));
+            assert_eq!(actual.matches("\nsteps: ").count(), 4);
+        }
         #[cfg(feature = "race-rim")]
         assert_eq!(actual.matches("rim probe hits:").count(), 4);
         if let Some(implicit) = implicit_output.as_ref() {

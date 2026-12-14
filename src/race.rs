@@ -20,6 +20,10 @@ pub struct RaceOutcome {
     /// (sampled states, deductions) over all probed directions, before continuation.
     #[cfg(feature = "race-rim")]
     pub rim_checks_hits: (u64, u64),
+    /// Sampled checks, hits and eligibility for the selected direction.
+    /// A winner may already have finished before the continuation.
+    #[cfg(feature = "race-cut")]
+    pub cut_probe: (u32, u32, bool),
     /// Includes the selected candidate's race work and solutions.
     pub outcome: Outcome,
     pub candidates: Vec<CandidateReport>,
@@ -415,7 +419,15 @@ pub(super) fn run_with<C: CutState + Send, const DIAG: bool, const LIMITED: bool
                         .1
                         .take()
                         .unwrap_or_else(|| {
-                            let c = Candidate::for_query(puzzle, slot.0, options, query);
+                            let c = Candidate::<C>::for_query(puzzle, slot.0, options, query);
+                            #[cfg(feature = "race-cut")]
+                            let c = {
+                                let mut c = c;
+                                if C::ENABLED && !C::CONSTRAINED && !DIAG {
+                                    c.board.pruning.data_mut().fragment = fragment_cut::Mode::start();
+                                }
+                                c
+                            };
                             #[cfg(feature = "race-rim")]
                             let c = { let mut c = c; c.board.begin_rim_probe(); c };
                             c
@@ -500,6 +512,16 @@ pub(super) fn run_with<C: CutState + Send, const DIAG: bool, const LIMITED: bool
     #[cfg(feature = "race-rim")]
     let rim_checks_hits = qualify_rim(&mut candidates, chosen);
     let winner = candidates[chosen].take().unwrap();
+    #[cfg(feature = "race-cut")]
+    let (winner, cut_probe) = {
+        let mut winner = winner;
+        let report = if C::ENABLED {
+            winner.board.pruning.data_mut().fragment.finish()
+        } else {
+            (0, 0, false)
+        };
+        (winner, report)
+    };
     drop(candidates); // Release every losing table before starting stealing.
     let race_seconds = start.elapsed().as_secs_f64();
     let continuation = Instant::now();
@@ -516,6 +538,8 @@ pub(super) fn run_with<C: CutState + Send, const DIAG: bool, const LIMITED: bool
     RaceOutcome {
         #[cfg(feature = "race-rim")]
         rim_checks_hits,
+        #[cfg(feature = "race-cut")]
+        cut_probe,
         race_steps: reports.iter().map(|r| r.steps).sum(),
         candidates: reports,
         budget,
@@ -634,6 +658,20 @@ mod tests {
                     );
                     assert_eq!(result.outcome.direction, direction);
                     assert_eq!(result.outcome.solutions, serial.solutions);
+                    // A fixed-direction search does not sample or enforce fragment cuts.
+                    #[cfg(feature = "race-cut")]
+                    if result.cut_probe.2 {
+                        if threads == 1 {
+                            assert_eq!(result.outcome.first_solution, serial.first_solution);
+                        } else if memo_bits == 0 {
+                            let single = run::<CutCapacity, false>(
+                                &p, 10_000, &Options { threads: 1, ..options }, Some(direction),
+                            );
+                            assert_eq!(result.cut_probe, single.cut_probe);
+                            assert_eq!(result.outcome.steps, single.outcome.steps);
+                        }
+                        continue;
+                    }
                     if threads == 1 || memo_bits == 0 {
                         assert_eq!(result.outcome.steps, serial.steps);
                     }

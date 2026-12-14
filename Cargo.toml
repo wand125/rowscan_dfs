@@ -13,6 +13,8 @@ initial-corner-table = ["corner-lookahead"]
 corner-lookahead = []
 # Sample rim capacity during a native direction race, then reuse it on evidence.
 race-rim = []
+# Sample stronger axis cuts during a direction race.
+race-cut = []
 rim-owners = ["race-rim", "initial-rim"]
 owner-stats = ["rim-owners"]
 # Draw saturated rim crossings once at board initialization.
