@@ -39,7 +39,7 @@ impl<C: CutState> Board<C> {
             count_owner(4);
             self.fail();
         } else {
-            self.log(8, c, 0);
+            self.log(super::RIM_OWNER, c, 0);
             self.rim_owner[c] = owner;
         }
         true

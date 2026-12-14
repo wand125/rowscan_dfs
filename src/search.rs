@@ -70,8 +70,31 @@ const LABEL: u16 = 1;
 const END: u16 = 2;
 const DONE: u16 = 3;
 const CURSOR: u16 = 4;
-const LINE_EDGE: u16 = 6;
-const WALL_EDGE: u16 = 7;
+#[cfg(feature = "rim-owners")]
+const RIM_OWNER: u16 = 5;
+// Edge records store c * 8 + bit position in the index, and q in the
+// old-value field. The reverse side always flips bit 1 of the position.
+const EDGE_BIT: u16 = 7;
+
+// Decode only non-edge records here. Keep reserved tags invalid even
+// when the optional owner trail is disabled.
+#[derive(Clone, Copy)]
+#[repr(u8)]
+enum OtherUndo {
+    Edge = EDGE as u8,
+    Label = LABEL as u8,
+    End = END as u8,
+    Done = DONE as u8,
+    Cursor = CURSOR as u8,
+    RimOwner = 5,
+    Invalid = 6,
+}
+impl OtherUndo {
+    const BY_TAG: [Self; 8] = [
+        Self::Edge, Self::Label, Self::End, Self::Done, Self::Cursor,
+        Self::RimOwner, Self::Invalid, Self::Invalid,
+    ];
+}
 fn bit(d: usize) -> u8 {
     1 << d
 }
@@ -752,15 +775,15 @@ impl<C: CutState> Board<C> {
         !(e | (e >> 4)) & 15
     }
     fn log(&mut self, kind: u16, index: usize, old: u16) {
-        // A 64x64 board needs 13-bit positions: spill bit 12 into the unused
-        // top index bit. Cell indices themselves fit in 13 bits. Still one u32.
+        // One u32: 16-bit index | 13-bit old position or value | 3-bit tag.
+        // A 64x64 board including its sentinel ring needs all 13 position bits.
         #[cfg(feature = "stats")]
         {
             self.stats.trail_entries += 1;
             self.stats.trail_peak = self.stats.trail_peak.max(self.trail.len() as u64 + 1);
         }
-        let hi = index as u32 | (((old as u32) >> 12) << 15);
-        let entry = (hi << 16) | (((old & 0xfff) as u32) << 4) | kind as u32;
+        debug_assert!(index <= u16::MAX as usize && old < 8192 && kind < 8);
+        let entry = ((index as u32) << 16) | ((old as u32) << 3) | kind as u32;
         let len = self.trail.len();
         // Along a branch, edges and labels are monotone: at most 4n edge,
         // 2n label, n end, n cursor and pairs done entries coexist.
@@ -817,9 +840,12 @@ impl<C: CutState> Board<C> {
         }
     }
     fn dirty_end(&mut self, id: u16) {
+        Self::mark_dirty(&mut self.dirty, &mut self.dirty_pairs, id);
+    }
+    fn mark_dirty(flags: &mut [u8; 512], pairs: &mut u64, id: u16) {
         debug_assert!(active(id) && (id & 255) <= 254);
-        self.dirty[id as usize] = 15;
-        self.dirty_pairs |= 1u64 << (id & 63);
+        flags[id as usize] = 15;
+        *pairs |= 1u64 << (id & 63);
     }
     fn put_end(&mut self, id: u16, c: usize) {
         self.log(END, id as usize, self.end_pos[id as usize]);
@@ -865,73 +891,78 @@ impl<C: CutState> Board<C> {
         {
             self.moved_ends.pop();
         }
-        while self.trail.len() > checkpoint {
-            let e = self.trail.pop().unwrap();
-            let kind = (e & 15) as u16;
-            let index = ((e >> 16) & 0x7fff) as usize;
-            let old = (((e >> 4) & 0xfff) | ((e >> 31) << 12)) as u16;
-            match kind {
-                EDGE => {
+        // Restoration never appends to the trail. Keep its length stable
+        // until the whole suffix has been replayed in reverse.
+        for &e in self.trail[checkpoint..].iter().rev() {
+            let kind = (e & 7) as u16;
+            let index = (e >> 16) as usize;
+            let old = (e as u16) >> 3;
+            if kind == EDGE_BIT {
+                let c = index >> 3;
+                let pos = index & 7;
+                let q = old as usize;
+                debug_assert_eq!(q, self.neighbor(c, pos & 3));
+                debug_assert!(c < self.edge.len() && q < self.edge.len());
+                unsafe {
+                    *self.edge.get_unchecked_mut(c) &= !bit(pos);
+                    *self.edge.get_unchecked_mut(q) &= !bit(pos ^ 2);
+                }
+                for v in [self.state(c), self.state(q)] {
+                    if RECHECK && active(v) {
+                        Self::mark_dirty(&mut self.dirty, &mut self.dirty_pairs, v);
+                    }
+                }
+                continue;
+            }
+            match OtherUndo::BY_TAG[kind as usize] {
+                OtherUndo::Edge => {
                     debug_assert!(index < self.edge.len());
                     unsafe {
                         *self.edge.get_unchecked_mut(index) = old as u8;
                     }
                     let id = self.state(index);
                     if RECHECK && active(id) {
-                        self.dirty_end(id);
+                        Self::mark_dirty(&mut self.dirty, &mut self.dirty_pairs, id);
                     }
                 }
-                LINE_EDGE | WALL_EDGE => {
-                    let c = index >> 2;
-                    let d = index & 3;
-                    let q = self.neighbor(c, d);
-                    let shift = if kind == WALL_EDGE { 4 } else { 0 };
-                    debug_assert!(c < self.edge.len() && q < self.edge.len());
-                    unsafe {
-                        *self.edge.get_unchecked_mut(c) &= !(bit(d) << shift);
-                        *self.edge.get_unchecked_mut(q) &= !(bit(opposite(d)) << shift);
-                    }
-                    for v in [self.state(c), self.state(q)] {
-                        if RECHECK && active(v) {
-                            self.dirty_end(v);
-                        }
-                    }
-                }
-                LABEL => {
+                OtherUndo::Label => {
                     debug_assert!(index < self.label.len());
                     unsafe {
                         *self.label.get_unchecked_mut(index) = old;
                     }
                     if RECHECK && active(old) {
-                        self.dirty_end(old);
+                        Self::mark_dirty(&mut self.dirty, &mut self.dirty_pairs, old);
                     }
                 }
-                END => {
+                OtherUndo::End => {
                     debug_assert!(index < self.end_pos.len());
                     unsafe {
                         *self.end_pos.get_unchecked_mut(index) = old;
                     }
                     if RECHECK {
-                        self.dirty_end(index as u16);
+                        Self::mark_dirty(&mut self.dirty, &mut self.dirty_pairs, index as u16);
                     }
                 }
-                DONE => {
+                OtherUndo::Done => {
                     debug_assert!(index < self.done.len());
                     unsafe {
                         self.remaining += (*self.done.get_unchecked(index) - old as u8) as usize;
                         *self.done.get_unchecked_mut(index) = old as u8;
                     }
                     if RECHECK {
-                        self.dirty_end(index as u16);
-                        self.dirty_end((index | 256) as u16);
+                        Self::mark_dirty(&mut self.dirty, &mut self.dirty_pairs, index as u16);
+                        Self::mark_dirty(&mut self.dirty, &mut self.dirty_pairs, (index | 256) as u16);
                     }
                 }
-                CURSOR => self.cursor = old,
+                OtherUndo::Cursor => self.cursor = old,
                 #[cfg(feature = "rim-owners")]
-                8 => self.rim_owner[index] = old as u8,
-                _ => unreachable!(),
+                OtherUndo::RimOwner => self.rim_owner[index] = old as u8,
+                #[cfg(not(feature = "rim-owners"))]
+                OtherUndo::RimOwner => unreachable!(),
+                OtherUndo::Invalid => unreachable!(),
             }
         }
+        self.trail.truncate(checkpoint);
         // Consumed entries cleared their flags when popped. Only pending
         // entries can still be marked when propagation fails.
         for &c in &self.queue[self.queue_head..] {
@@ -968,7 +999,7 @@ impl<C: CutState> Board<C> {
         {
             self.stats.rows[self.stats.current].walls += 1;
         }
-        self.log(WALL_EDGE, c * 4 + d, 0);
+        self.log(EDGE_BIT, c * 8 + 4 + d, q as u16);
         debug_assert!(c < self.edge.len() && q < self.edge.len());
         unsafe { *self.edge.get_unchecked_mut(c) = e | (m << 4) };
         unsafe { *self.edge.get_unchecked_mut(q) |= r << 4 };
@@ -1004,7 +1035,7 @@ impl<C: CutState> Board<C> {
         if !choice {
             self.stats.rows[self.stats.current].lines += 1;
         }
-        self.log(LINE_EDGE, c * 4 + d, 0);
+        self.log(EDGE_BIT, c * 8 + d, q as u16);
         debug_assert!(c < self.edge.len() && q < self.edge.len());
         unsafe { *self.edge.get_unchecked_mut(c) = e | m };
         unsafe { *self.edge.get_unchecked_mut(q) |= r };
@@ -1711,8 +1742,20 @@ impl<C: CutState> Board<C> {
 
     #[cfg(feature = "endpoint-entry-lookahead")]
     fn close_dead_entry(&mut self) -> bool {
-        // Keep the pair and end order stable across duplicate movement records.
-        let mut ends = [0u64; 8];
+        if self.moved_ends.is_empty() {
+            return false;
+        }
+        if C::WIDE {
+            self.check_moved_ends::<8>()
+        } else {
+            self.check_moved_ends::<2>()
+        }
+    }
+
+    #[cfg(feature = "endpoint-entry-lookahead")]
+    fn check_moved_ends<const WORDS: usize>(&mut self) -> bool {
+        // The narrow solver has at most 63 pairs with two ranks each.
+        let mut ends = [0u64; WORDS];
         for &(_, id) in &self.moved_ends {
             let rank = usize::from((id & 255) * 2 + (id >> 8));
             ends[rank / 64] |= 1 << (rank % 64);
@@ -3358,7 +3401,7 @@ mod tests {
                 b.trail
                     .iter()
                     .filter(|&&entry| {
-                        entry & 15 == LABEL as u32 && ((entry >> 16) & 0x7fff) as usize == q
+                        entry & 7 == LABEL as u32 && (entry >> 16) as usize == q
                     })
                     .count(),
                 1
@@ -3367,7 +3410,7 @@ mod tests {
         assert_eq!(
             b.trail
                 .iter()
-                .filter(|&&entry| entry & 15 == END as u32)
+                .filter(|&&entry| entry & 7 == END as u32)
                 .count(),
             1
         );
@@ -3581,8 +3624,8 @@ mod tests {
             assert_eq!(b.edges(c), 0xf0);
             let closed: Vec<_> = b.trail[checkpoint..]
                 .iter()
-                .filter(|&&e| (e & 15) == WALL_EDGE as u32)
-                .map(|&e| (e >> 16) as usize)
+                .filter(|&&e| (e & 7) == EDGE_BIT as u32 && (e >> 16) & 4 != 0)
+                .map(|&e| ((e >> 19) * 4 + ((e >> 16) & 3)) as usize)
                 .collect();
             let expected: Vec<_> = (0..4)
                 .filter(|&d| mask & bit(d) == 0)
@@ -3836,6 +3879,32 @@ mod tests {
         b.end_pos[1] = 7;
         b.rollback_to(0);
         assert_eq!(b.end_pos[1], 4355);
+    }
+    #[test]
+    fn undo_edges_near_the_last_cell_of_a_maximum_board() {
+        let mut p = Puzzle { width: 64, height: 64, pairs: 1, cells: vec![0; 4096] };
+        p.cells[0] = 1;
+        p.cells[1] = 1;
+        for d in 0..4 {
+            for line in [false, true] {
+                let mut b = Board::<NoCut>::new_unseeded(&p);
+                let c = cell(&b, 63, 63);
+                let q = b.neighbor(c, d);
+                assert!(q >= 4096);
+                let before = b.edge.clone();
+                let checkpoint = b.trail.len();
+                if line {
+                    b.set_line(c, d);
+                } else {
+                    b.set_noline(c, d);
+                }
+                let shift = if line { 0 } else { 4 };
+                assert_ne!(b.edges(c) & (bit(d) << shift), 0);
+                assert_ne!(b.edges(q) & (bit(opposite(d)) << shift), 0);
+                b.rollback_to(checkpoint);
+                assert_eq!(b.edge, before);
+            }
+        }
     }
     #[test]
     fn maximum_dimensions_and_thirteen_bit_end_positions() {
