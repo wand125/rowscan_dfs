@@ -44,6 +44,8 @@ pub struct Stats {
     pub cut_fail_y: u64,
     pub(crate) current: usize,
     pub(crate) choice_edge: bool,
+    // Per-rule contradictions count failures returned to the real search.
+    pub(crate) in_corner_trial: bool,
 }
 impl Stats {
     pub(crate) fn merge(&mut self, other: &Self) {

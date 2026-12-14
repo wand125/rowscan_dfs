@@ -83,7 +83,16 @@ fn ex3_d6_and_tiny_collision_table() {
             ..Options::none()
         },
     );
-    assert_eq!(off.steps, 154_834);
+    let expected_steps = if cfg!(feature = "endpoint-entry-lookahead") {
+        66_448
+    } else if cfg!(feature = "endpoint-corner-lookahead") {
+        71_864
+    } else if cfg!(feature = "corner-lookahead") {
+        74_502
+    } else {
+        154_834
+    };
+    assert_eq!(off.steps, expected_steps);
     assert_eq!(memo.solutions, 1);
     assert!(memo.steps < off.steps);
     assert!(memo.memo_hits > 0 && memo.memo_stores > 0);
