@@ -268,6 +268,21 @@ remains, or if the only free side is `opposite(i)` and its neighbor has no
 Line. These are evaluation gates. Each ban queues affected cells; a subsequent
 zero-exit failure is D1/D2. Remote one-line origins are not globally rescanned.
 
+### Short straight bands
+
+When two opposite active ends of the same numbered path bracket two to four
+consecutive empty cells, each with exactly the same single closed side, the
+cells can be connected straight across. For a band longer than two cells,
+each interior cell must have no clue on the side opposite the closed side.
+The search draws every edge from the first end through the other end. This
+representative choice is disabled for cell- or edge-constrained searches.
+
+The same check could be extended to longer bands by continuing both scans
+while preserving the common closed side, opposite endpoint identity and the
+interior clue guard. The current bounded scan caps work at four cells. A
+longer scan should be measured separately and must retain the original
+edge order and rollback behavior.
+
 ## Diagonal corner chains
 
 An RD corner northwest of `q` starts the RD chain. A DL corner northeast of
