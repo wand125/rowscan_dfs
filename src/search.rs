@@ -286,6 +286,19 @@ mod query;
 pub use query::{solve_query, solve_race_query, SolutionQuery};
 #[path = "race.rs"]
 mod race;
+#[cfg(feature = "race-rim")]
+#[path = "rim.rs"]
+mod rim;
+#[cfg(feature = "owner-stats")]
+pub(crate) fn owner_counts() -> [u64; 5] {
+    std::array::from_fn(|i| rim::COUNTS[i].load(std::sync::atomic::Ordering::Relaxed))
+}
+#[cfg(any(feature="initial-rim",feature="race-rim"))]
+#[path="rim_geometry.rs"]
+mod rim_geometry;
+#[cfg(feature="initial-rim")]
+#[path="initial_rim.rs"]
+mod initial_rim;
 #[path = "wide.rs"]
 mod wide;
 pub use cubes::{
@@ -362,6 +375,10 @@ impl CutState for CutCapacity {
 /// Mutable state is worker-owned; immutable tables are shared across donations.
 #[derive(Clone)]
 struct Board<C: CutState = NoCut> {
+    #[cfg(feature = "race-rim")]
+    rim_probe: Option<rim::RimProbe>,
+    #[cfg(feature = "rim-owners")]
+    rim_owner: Vec<u8>,
     shared: Arc<Shared>,
     offsets: [isize; 4],
     edge: Vec<u8>,
@@ -615,9 +632,19 @@ impl Shared {
 
 impl<C: CutState> Board<C> {
     fn new(p: &Puzzle) -> Self {
+        let board=Self::new_unseeded(p);
+        #[cfg(feature="initial-rim")]
+        let board={let mut board=board; board.seed_initial_rim(); board};
+        board
+    }
+    fn new_unseeded(p: &Puzzle) -> Self {
         let shared = Arc::new(Shared::new::<C>(p));
         let n = shared.clue.len();
         let mut b = Self {
+            #[cfg(feature = "race-rim")]
+            rim_probe: None,
+            #[cfg(feature = "rim-owners")]
+            rim_owner: Vec::new(),
             offsets: shared.offsets,
             shared,
             edge: vec![0xf0; n],
@@ -764,6 +791,14 @@ impl<C: CutState> Board<C> {
                 self.stats.internal_relabels += 1;
             }
         }
+        #[cfg(feature = "rim-owners")]
+        if old == 0 && !self.rim_owner.is_empty() {
+            let owner = self.rim_owner[c];
+            if owner != 0 && (v == WALL || v as u8 != owner) {
+                if self.consistent { rim::count_owner(3); }
+                self.fail();
+            }
+        }
         self.log(LABEL, c, old);
         debug_assert!(c < self.label.len());
         unsafe { *self.label.get_unchecked_mut(c) = v };
@@ -894,6 +929,8 @@ impl<C: CutState> Board<C> {
                     }
                 }
                 CURSOR => self.cursor = old,
+                #[cfg(feature = "rim-owners")]
+                8 => self.rim_owner[index] = old as u8,
                 MARK => {}
                 _ => unreachable!(),
             }
@@ -2778,7 +2815,8 @@ mod tests {
             rows.join("\n"),
             "-".repeat(w)
         );
-        Board::new(&Puzzle::parse(&text).unwrap())
+        // Rule-level fixtures construct their own local edge state.
+        Board::new_unseeded(&Puzzle::parse(&text).unwrap())
     }
     fn cell(b: &Board, y: usize, x: usize) -> usize {
         y * b.shared.stride + x

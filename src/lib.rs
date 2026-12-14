@@ -3,6 +3,8 @@ mod io;
 mod contact_check;
 pub use search::contact_period_totals;
 mod search;
+#[cfg(feature = "owner-stats")]
+pub fn owner_counts() -> [u64; 5] { search::owner_counts() }
 #[cfg(feature = "browser")]
 pub use search::BrowserSearch;
 #[cfg(feature = "stats")]

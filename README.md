@@ -102,6 +102,52 @@ a scan direction chosen automatically by the clue-position heuristic.
 | `--cube-probes P` | Estimate cube weights with P deterministic random probes per cube; default 0. Requires cube mode. |
 | `-h`, `--help` | Show usage and defaults. |
 
+Build with `--features initial-rim` to draw provable crossings before the first
+search step. This also works with a fixed direction. When distinct numbered
+paths need every cell of a straight cut to the rim, the solver draws both
+perpendicular edges at each ordinary cell in the cut. Possible owners are
+narrowed during this initial deduction. For example, on the 25×25 perimeter
+puzzle the leftmost cell of row 17 must carry line 1 vertically. Its reserved
+slot can then help prove another crossing. The board retains the drawn edges;
+new anonymous segments acquire a number through ordinary propagation.
+
+Use `--features initial-rim,race-rim` to combine initial crossings with the
+sampled check below. The two features can be measured independently.
+
+Build with `cargo build --release --features rim-owners` to enable both rules
+and keep proven owners during search. At startup, a slot with one possible
+owner is reserved for that number. During a race check, if the missing paths
+exactly fill the remaining slots, their order along the rim fixes their order
+along the ray. The solver reserves those cells and draws their perpendicular
+edges. Assigning a reserved cell to another number or marking it unused rejects
+the branch. Backtracking restores the previous reservations.
+
+Build with `cargo build --release --features race-rim` to sample an additional
+perimeter rule during a native direction race, for example
+`rowscan_dfs --race 1 --threads 8 reference/ex3.txt`. The probe checks the
+first eligible position and then every 400 eligible visits in each candidate.
+It considers straight rays of up to five cells between a numbered endpoint
+and the edge of the board. If alternating rim contacts require more lines to
+cross a ray than can fit, the position fails. When each cell must carry a
+different crossing line, the solver draws the missing perpendicular edges.
+
+The CLI reports the total sampled positions and hits across the directions
+and rounds that ran. One hit means a new edge or a contradiction in a sampled
+position. With `rim-owners`, a new reservation also counts as a hit.
+Any hit qualifies the rule for the winning direction's continuation,
+including work donated to other threads. With zero hits the continuation skips
+the rule. Direction selection still uses the normal progress estimate.
+Fixed-direction searches and searches with explicit wiring constraints skip
+the probe. Short probe budgets can miss rare hits.
+
+For regression testing, run `cargo test --release` and the feature configurations `initial-rim`, `race-rim`,
+`initial-rim,race-rim` and `rim-owners` using `cargo test --release --features FEATURES`. The feature tests exercise a
+saturated slot, an impossible crossing, a repeated check, and qualification
+by a losing candidate. To benchmark a larger case explicitly, enable the
+feature and run `--race 1 --threads 8 --cut 25 --memo 26 --max-solutions 2`
+on the [25×25 perimeter puzzle](https://puzz.link/p?numlin/25/25/ra1zp9zm3zhbn5jandj7uczznelbzzieldyczg8w6zzx7zu2i9zzzx6zu8m4p5zzzm3124t).
+Record probe checks, hits, selected direction and total elapsed time.
+
 Direction racing retains up to eight separate memo tables, so its nominal table
 memory can reach 4 GiB at the default memo setting. Losing tables are released
 before continuation. Use a smaller `--memo` value when memory is limited.

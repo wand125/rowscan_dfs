@@ -282,6 +282,9 @@ fn run() -> Result<(), String> {
             .map(|budget| solve_race_query(&puzzle, budget, &options, &query))
             .transpose()?;
         if let Some(ref race) = raced {
+            #[cfg(feature = "race-rim")]
+            println!("rim probe checks: {}\nrim probe hits: {}\nrim qualified: {}",
+                race.rim_checks_hits.0, race.rim_checks_hits.1, race.rim_checks_hits.1 != 0);
             for candidate in &race.candidates {
                 println!(
                     "[race] direction {}: steps {} progress {:.9} est {:.3}{}{}",
@@ -369,6 +372,12 @@ fn run() -> Result<(), String> {
     Ok(())
 }
 fn main() {
+    #[cfg(feature = "owner-stats")]
+    struct Report;
+    #[cfg(feature = "owner-stats")]
+    impl Drop for Report { fn drop(&mut self) { eprintln!("rim owner [initial, live, only, label conflicts, reservation conflicts]: {:?}", rowscan_dfs::owner_counts()); } }
+    #[cfg(feature = "owner-stats")]
+    let _report = Report;
     if let Err(e) = run() {
         eprintln!("rowscan_dfs: {e}");
         process::exit(2);

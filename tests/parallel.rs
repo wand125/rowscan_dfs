@@ -1,3 +1,5 @@
+#[path = "support/cli.rs"]
+mod cli;
 mod support;
 use rowscan_dfs::{solve_with, Options, Outcome, Puzzle};
 use std::process::Command;
@@ -153,7 +155,7 @@ fn cli_threads_and_log() {
         .output()
         .unwrap();
     assert_eq!(normalize(plain.stdout), normalize(one.stdout));
-    assert!(one.stderr.is_empty());
+    cli::assert_cli_stderr(&one.stderr);
     let result = Command::new(bin)
         .args([
             "--threads",
