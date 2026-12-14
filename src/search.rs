@@ -1971,7 +1971,15 @@ impl<C: CutState> Board<C> {
     fn corner_fails(&mut self, c: usize, side: usize) -> bool {
         debug_assert!(self.queue.is_empty());
         let checkpoint = self.trail.len();
-        let dirty = self.dirty;
+        // Dense pair IDs 1..=63 and their mates (id | 256) fit in 0..64 and 256..320.
+        // Constrained searches can exceed 63 pairs even without C::WIDE.
+        let mut dirty = [0u8; 512];
+        if C::WIDE || C::CONSTRAINED {
+            dirty = self.dirty;
+        } else {
+            dirty[..64].copy_from_slice(&self.dirty[..64]);
+            dirty[256..320].copy_from_slice(&self.dirty[256..320]);
+        }
         let dirty_pairs = self.dirty_pairs;
         #[cfg(feature = "stats")]
         {
@@ -1987,7 +1995,12 @@ impl<C: CutState> Board<C> {
         // The hypothesis only ran ordinary propagation. Its queue is expendable,
         // but the caller still owns the pending corners and endpoint dirty bits.
         self.rollback_to_impl::<false>(checkpoint);
-        self.dirty = dirty;
+        if C::WIDE || C::CONSTRAINED {
+            self.dirty = dirty;
+        } else {
+            self.dirty[..64].copy_from_slice(&dirty[..64]);
+            self.dirty[256..320].copy_from_slice(&dirty[256..320]);
+        }
         self.dirty_pairs = dirty_pairs;
         !ok
     }
@@ -2983,6 +2996,61 @@ mod tests {
         }
         assert!(!b.dead_entry::<true>(start, R, b.state(start) ^ 256));
     }
+    #[cfg(feature = "corner-lookahead")]
+    fn check_corner_dirty_restore<C: CutState>(pairs: usize) {
+        // The two arms of the top-left corner join the highest-numbered pair.
+        // Keep the other pairs away from that corner.
+        let mut cells = vec![0; 16 * 12];
+        cells[1] = pairs as u16;
+        cells[16] = pairs as u16;
+        for id in 1..pairs {
+            let i = 64 + 2 * (id - 1);
+            cells[i..i + 2].fill(id as u16);
+        }
+        let puzzle = Puzzle {
+            width: 16,
+            height: 12,
+            pairs,
+            cells,
+        };
+        let mut b = Board::<C>::new_unseeded(&puzzle);
+        b.queue.clear();
+        b.in_queue.fill(false);
+        let c = b.shared.stride + 1;
+        let mate = pairs | 256;
+        b.dirty.fill(0);
+        b.dirty[pairs] = bit(L);
+        b.dirty[mate] = bit(U);
+        b.dirty_pairs = 1u64 << (pairs & 63);
+        let parent = (b.dirty, b.dirty_pairs);
+
+        // Check that omitting either bank from the restore would be observable.
+        let mut probe = b.snapshot();
+        probe.set_line(c, R);
+        probe.set_line(c, D);
+        assert_eq!(probe.done[pairs], 1);
+        let ok = probe.propagate_base::<false>();
+        assert_ne!(probe.dirty[pairs], parent.0[pairs]);
+        assert_ne!(probe.dirty[mate], parent.0[mate]);
+
+        assert_eq!(b.corner_fails(c, R), !ok);
+        assert_eq!((b.dirty, b.dirty_pairs), parent);
+        assert_eq!(b.done[pairs], 0);
+        assert!(b.queue.is_empty());
+    }
+
+    #[cfg(feature = "corner-lookahead")]
+    #[test]
+    fn corner_restores_both_ends_of_pair_63() {
+        check_corner_dirty_restore::<NoCut>(63);
+    }
+
+    #[cfg(feature = "corner-lookahead")]
+    #[test]
+    fn corner_restores_both_ends_of_pair_64() {
+        check_corner_dirty_restore::<wide::Many<NoCut>>(64);
+    }
+
     #[cfg(feature = "corner-lookahead")]
     #[test]
     fn corner_trials_restore_the_parent_and_pending_candidates() {
