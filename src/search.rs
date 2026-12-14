@@ -70,7 +70,6 @@ const LABEL: u16 = 1;
 const END: u16 = 2;
 const DONE: u16 = 3;
 const CURSOR: u16 = 4;
-const MARK: u16 = 5;
 const LINE_EDGE: u16 = 6;
 const WALL_EDGE: u16 = 7;
 fn bit(d: usize) -> u8 {
@@ -221,7 +220,6 @@ macro_rules! search_loop {
                         }
                     }
                     let checkpoint = $self.trail.len();
-                    $self.log(MARK, 0, 0);
                     $self.choices.push(Choice {
                         trail_len: checkpoint,
                         cell: c as u16,
@@ -266,7 +264,6 @@ macro_rules! search_loop {
                     $self.dirty.fill(0);
                     $self.dirty_pairs = 0;
                     $self.choices.last_mut().unwrap().taken = 1;
-                    $self.log(MARK, 0, 0);
                     $self.choose(c, zero, true);
                     $good = propagate_optional!($self, $DIAG);
                     break;
@@ -766,7 +763,7 @@ impl<C: CutState> Board<C> {
         let entry = (hi << 16) | (((old & 0xfff) as u32) << 4) | kind as u32;
         let len = self.trail.len();
         // Along a branch, edges and labels are monotone: at most 4n edge,
-        // 2n label, n end, n cursor, n mark and pairs done entries coexist.
+        // 2n label, n end, n cursor and pairs done entries coexist.
         // Board::new reserves 128n entries, well above that bound.
         debug_assert!(len < self.trail.capacity());
         unsafe {
@@ -931,7 +928,6 @@ impl<C: CutState> Board<C> {
                 CURSOR => self.cursor = old,
                 #[cfg(feature = "rim-owners")]
                 8 => self.rim_owner[index] = old as u8,
-                MARK => {}
                 _ => unreachable!(),
             }
         }
@@ -1274,8 +1270,11 @@ impl<C: CutState> Board<C> {
                 }
             }
         }
-        // D: isolation of an unused vertex is mandatory.
-        for d in 0..4 {
+        // D: isolate the unused vertex in the original U/R/D/L order.
+        let mut free = self.free(c);
+        while free != 0 {
+            let d = free.trailing_zeros() as usize;
+            free &= free - 1;
             self.set_noline(c, d);
         }
     }
@@ -2136,20 +2135,19 @@ impl<C: CutState> Board<C> {
             let pair = todo.trailing_zeros() as usize;
             todo &= todo - 1;
             for id in [pair, pair | 256] {
+                let mut flags = std::mem::take(&mut self.dirty[id]);
+                if flags == 0 {
+                    continue;
+                }
                 let c = self.end_pos[id] as usize;
-                let flags = self.dirty[id];
-                self.dirty[id] = 0;
-                for d in 0..4 {
-                    if flags & bit(d) == 0 {
-                        continue;
-                    }
+                if self.done[pair] == 0 {
+                    flags &= self.free(c);
+                }
+                while flags != 0 {
+                    let d = flags.trailing_zeros() as usize;
+                    flags &= flags - 1;
                     let q = self.neighbor(c, d);
-                    let eligible = if self.done[pair] != 0 {
-                        self.state(q) == 0
-                    } else {
-                        self.free(c) & bit(d) != 0
-                    };
-                    if eligible && self.state(q) == 0 && !self.boundary(q, opposite(d)) {
+                    if self.state(q) == 0 && !self.boundary(q, opposite(d)) {
                         self.fail_site(16);
                         return false;
                     }
@@ -3480,6 +3478,33 @@ mod tests {
             assert!(!b.consistent, "ray={ray}");
         }
     }
+    #[test]
+    fn unused_closes_only_free_sides_in_order() {
+        for mask in 0u8..16 {
+            let mut b = board(&["1..", "...", "..1"]);
+            let c = cell(&b, 2, 2);
+            for d in 0..4 {
+                if mask & bit(d) != 0 {
+                    b.set_noline(c, d);
+                }
+            }
+            let checkpoint = b.trail.len();
+            b.make_unused(c);
+            assert!(b.consistent);
+            assert_eq!(b.edges(c), 0xf0);
+            let closed: Vec<_> = b.trail[checkpoint..].iter()
+                .filter(|&&e| (e & 15) == WALL_EDGE as u32)
+                .map(|&e| (e >> 16) as usize)
+                .collect();
+            let expected: Vec<_> = (0..4).filter(|&d| mask & bit(d) == 0)
+                .map(|d| c * 4 + d).collect();
+            assert_eq!(closed, expected);
+            b.rollback_to(checkpoint);
+            assert_eq!(b.edges(c), mask << 4);
+            assert_eq!(b.state(c), 0);
+        }
+    }
+
     #[test]
     fn w4_unused_ray_stops_at_unknown() {
         let mut b = board(&["1...1"]);

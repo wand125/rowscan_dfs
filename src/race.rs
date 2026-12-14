@@ -69,7 +69,6 @@ pub(super) fn resume_alternative<C: CutState, const DIAG: bool>(board: &mut Boar
     board.dirty.fill(0);
     board.dirty_pairs = 0;
     board.choices.last_mut().unwrap().taken = 1;
-    board.log(MARK, 0, 0);
     board.choose(c, zero, true);
     propagate_optional!(board, DIAG)
 }

@@ -353,7 +353,6 @@ impl<C: CutState> Board<C> {
         copy.dirty_pairs = 0;
         copy.choices[frame].taken = 1;
         let (c, zero) = (copy.choices[frame].cell as usize, copy.choices[frame].zero);
-        copy.log(MARK, 0, 0);
         copy.choose(c, zero, true);
         self.choices[frame].taken = 1;
         if let Some(memo) = memo {
@@ -654,7 +653,6 @@ mod tests {
             if good && b.remaining != 0 {
                 if let Some((c, zero)) = b.next_cell() {
                     let trail_len = b.trail.len();
-                    b.log(MARK, 0, 0);
                     b.choices.push(Choice {
                         trail_len,
                         cell: c as u16,
@@ -679,7 +677,6 @@ mod tests {
                     b.dirty.fill(0);
                     b.dirty_pairs = 0;
                     b.choices.last_mut().unwrap().taken = 1;
-                    b.log(MARK, 0, 0);
                     b.choose(c, zero, true);
                     good = b.propagate();
                     break;
