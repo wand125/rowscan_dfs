@@ -207,6 +207,19 @@ macro_rules! search_loop {
                         $self.contradictions += 1;
                     }
                 } else if let Some((c, zero)) = $self.next_cell() {
+                    if !zero {
+                        let free = $self.free(c);
+                        let allowed = $self.allowed_end_exits(c, free);
+                        if allowed != free {
+                            if allowed == 0 {
+                                $self.fail();
+                            } else {
+                                $self.set_line(c, allowed.trailing_zeros() as usize);
+                            }
+                            $good = propagate_optional!($self, $DIAG);
+                            continue;
+                        }
+                    }
                     let checkpoint = $self.trail.len();
                     $self.log(MARK, 0, 0);
                     $self.choices.push(Choice {
@@ -1516,7 +1529,6 @@ impl<C: CutState> Board<C> {
         self.end_rules(c, false);
     }
     }
-    #[cfg(feature = "endpoint-entry-lookahead")]
     fn allowed_end_exits(&self, c: usize, free: u8) -> u8 {
         if C::CONSTRAINED || self.shared.clue[c] != 0 || free.count_ones() != 2 {
             return free;
@@ -3394,6 +3406,19 @@ mod tests {
         ))
         .unwrap();
         assert_eq!(solve_none(&p, 0).solutions, 1);
+    }
+    #[test]
+    fn diagonal_both_closed_boundary() {
+        let mut b = board(&[".....", ".....", "1...1", ".....", "....."]);
+        let c = cell(&b, 2, 3);
+        raw_line(&mut b, c, D);
+        b.set_noline(c, U);
+        let left = b.neighbor(b.neighbor(c, D), L);
+        let right = b.neighbor(b.neighbor(c, D), R);
+        b.set_noline(left, L);
+        b.set_noline(right, R);
+        assert_eq!(b.free(c), bit(L) | bit(R));
+        assert_eq!(b.allowed_end_exits(c, b.free(c)), 0);
     }
     #[test]
     fn p1_exclusive_wedge_and_slot8_exterior() {
