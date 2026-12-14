@@ -161,13 +161,13 @@ fn cli_pruning_options() {
 fn cut_failure_steps_match_scan_convention() {
     let p = Puzzle::parse(include_str!("../reference/ex3.txt")).unwrap();
     let expected = if cfg!(feature = "endpoint-entry-lookahead") {
-        [78825, 48989, 85100, 69934, 65896, 49011, 62451, 61494]
+        [74427, 48959, 83033, 66795, 62037, 49009, 58556, 58809]
     } else if cfg!(feature = "endpoint-corner-lookahead") {
-        [92724, 54059, 97732, 73738, 71007, 52513, 67059, 66301]
+        [86354, 53983, 93234, 68748, 65930, 52501, 60694, 61199]
     } else if cfg!(feature = "corner-lookahead") {
-        [100238, 61688, 105070, 79201, 73112, 57544, 69833, 71560]
+        [93826, 61594, 100418, 74211, 67971, 57510, 63416, 66758]
     } else {
-        [193278, 137987, 181350, 208971, 144160, 115043, 139285, 144415]
+        [189769, 137949, 179863, 205017, 139169, 115019, 136214, 142793]
     };
     for k in 0..8 {
         assert_eq!(

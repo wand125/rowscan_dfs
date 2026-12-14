@@ -1542,7 +1542,35 @@ impl<C: CutState> Board<C> {
             last = p;
             length += 1;
         };
-        if length < 2 || self.state(after) != (self.state(before)^256) { return false; }
+        if length < 2 { return false; }
+        let near = self.state(before);
+        let far = self.state(after);
+        if far != (near ^ 256) {
+            if !active(far) || (near & 255) == (far & 255) { return false; }
+            let exit = opposite(wall);
+            for (start, forward) in [(first, axis), (last, opposite(axis))] {
+                let back = opposite(forward);
+                let shape = bit(back) | bit(exit);
+                let permission = if shape == (bit(D) | bit(R)) {
+                    &self.shared.southeast
+                } else if shape == (bit(D) | bit(L)) {
+                    &self.shared.southwest
+                } else {
+                    continue;
+                };
+                let mut cell = start;
+                if (0..length).all(|_| {
+                    let prohibited = !permission[cell];
+                    cell = self.neighbor(cell, forward);
+                    prohibited
+                }) {
+                    self.set_noline(start, back);
+                    // A remote closure leaves the popped cell's ordinary rules pending.
+                    return start == c;
+                }
+            }
+            return false;
+        }
         let mut p = first;
         for _ in 2..length {
             p = self.neighbor(p,axis);
@@ -2908,6 +2936,49 @@ mod tests {
         assert!(!b.force_short_band(c));
         assert_eq!(b.edge, before);
     }
+    #[test]
+    fn different_ends_close_only_entries_with_no_permitted_turn() {
+        for (left_turn, right_turn, closed) in [
+            (false, true, Some(L)),
+            (true, false, Some(R)),
+            (true, true, None),
+            (false, false, Some(L)),
+        ] {
+            let mut b = board(&["1...2", ".....", "1...2"]);
+            let start = cell(&b, 1, 2);
+            let mid = start + 1;
+            let end = start + 2;
+            let shared = Arc::make_mut(&mut b.shared);
+            for c in start..=end {
+                shared.southwest[c] = c == mid && left_turn;
+                shared.southeast[c] = c == mid && right_turn;
+            }
+            let before = b.edge.clone();
+            let checkpoint = b.trail.len();
+            assert!(!b.force_short_band(mid));
+            assert_eq!(b.edges(start) & (bit(L) << 4) != 0, closed == Some(L));
+            assert_eq!(b.edges(end) & (bit(R) << 4) != 0, closed == Some(R));
+            b.rollback_to_impl::<false>(checkpoint);
+            assert_eq!(b.edge, before);
+        }
+    }
+
+    #[test]
+    fn remote_vertical_band_closure_keeps_popped_cell_work() {
+        let mut b = board(&["2.1", ".1.", "...", "...", "..2"]);
+        let popped = cell(&b, 2, 3);
+        let last = cell(&b, 4, 3);
+        let before = b.edge.clone();
+        let checkpoint = b.trail.len();
+        assert!(!b.force_short_band(popped));
+        assert_ne!(b.edges(last) & (bit(D) << 4), 0);
+        assert_eq!(b.edges(popped) & (bit(U) << 4), 0);
+        b.zero_cell(popped);
+        assert_ne!(b.edges(popped) & (bit(D) << 4), 0);
+        b.rollback_to_impl::<false>(checkpoint);
+        assert_eq!(b.edge, before);
+    }
+
     #[test]
     fn cut_recomputation_matches_axis_reference_through_search_and_undo() {
         let p = Puzzle::parse(include_str!("../reference/ex1.txt")).unwrap();

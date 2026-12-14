@@ -84,13 +84,13 @@ fn ex3_d6_and_tiny_collision_table() {
         },
     );
     let expected_steps = if cfg!(feature = "endpoint-entry-lookahead") {
-        65_248
+        61_200
     } else if cfg!(feature = "endpoint-corner-lookahead") {
-        70_092
+        63_476
     } else if cfg!(feature = "corner-lookahead") {
-        72_828
+        66_164
     } else {
-        151_474
+        148_084
     };
     assert_eq!(off.steps, expected_steps);
     assert_eq!(memo.solutions, 1);

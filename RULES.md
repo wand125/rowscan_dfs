@@ -277,6 +277,14 @@ each interior cell must have no clue on the side opposite the closed side.
 The search draws every edge from the first end through the other end. This
 representative choice is disabled for cell- or edge-constrained searches.
 
+When the two active ends carry different clue numbers, a path entering the
+band must turn before it reaches the far end. Check each entry separately.
+At each band cell the common closed side leaves one possible turn away from
+that side. If every such turn has a downward shape forbidden by the static
+southeast or southwest permission table, mark the entry edge NoLine. An
+upward turn or even one permitted turn keeps that entry available. This uses
+the transformed scan orientation and applies only to unconstrained searches.
+
 The same check could be extended to longer bands by continuing both scans
 while preserving the common closed side, opposite endpoint identity and the
 interior clue guard. The current bounded scan caps work at four cells. A
