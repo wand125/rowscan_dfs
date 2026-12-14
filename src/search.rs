@@ -336,6 +336,7 @@ struct Shared {
     stride: usize,
     offsets: [isize; 4],
     clue: Vec<u16>,
+    mate_near: Vec<bool>,
     contact_starts: Vec<usize>,
     wedge: Vec<[u16; 4]>,
     southeast: Vec<bool>,
@@ -537,6 +538,10 @@ impl Shared {
             stride,
             offsets: [-(stride as isize), 1, stride as isize, -1],
             clue: vec![WALL; n],
+            // Same padded distances as the E2/E3 recheck, including row wrap.
+            mate_near: (0..n)
+                .map(|d| d <= 2 || d.abs_diff(stride) <= 1 || d == 2 * stride)
+                .collect(),
             contact_starts: Vec::new(),
             wedge: vec![[0; 4]; shortcut_cells],
             southeast: vec![false; shortcut_cells],
@@ -1179,7 +1184,6 @@ impl<C: CutState> Board<C> {
         }
         // W1: D. Claim an anonymous segment by walking it, without union-find.
         let mate_start = self.end_pos[(id ^ 256) as usize] as usize;
-        let stride = self.shared.stride;
         let mut mate_changed = false;
         self.put_label(c, id | INSIDE);
         loop {
@@ -1189,9 +1193,7 @@ impl<C: CutState> Board<C> {
             let distance = c.abs_diff(mate_start);
             // E2 sees adjacent claims; E3 sees new interiors at distance two.
             // Padded row offsets may admit harmless extra checks, never omit one.
-            mate_changed |= distance <= 2
-                || (distance >= stride - 1 && distance <= stride + 1)
-                || distance == 2 * stride;
+            mate_changed |= self.shared.mate_near[distance];
             let q = self.neighbor(c, d);
             let v = self.state(q);
             if v != 0 {
@@ -1231,6 +1233,22 @@ impl<C: CutState> Board<C> {
                     }
                 }
             }
+            // These rays leave q and never inspect q itself. Keep only the
+            // result live across the claim, and report failure in the old order.
+            let mut blocked = false;
+            // W3: K. Unknown vertices terminate an unused-cell ray.
+            while walls != 0 {
+                let side = walls.trailing_zeros() as usize;
+                walls &= walls - 1;
+                let mut n = self.neighbor(q, side);
+                while self.shared.clue[n] != WALL && self.state(n) == WALL {
+                    n = self.neighbor(n, side);
+                }
+                if self.state(n) != WALL && self.state(n) != 0 && self.state(n) & 255 == id & 255 {
+                    blocked = true;
+                    break;
+                }
+            }
             let forward = (self.edges(q) & 15) & !bit(opposite(d));
             // Claim an anonymous straight run once. Intermediate cells never
             // become observable active ends; only the terminal end can extend.
@@ -1242,18 +1260,9 @@ impl<C: CutState> Board<C> {
                     self.moved_ends.push((self.trail.len(), id));
                 }
             }
-            // W3: K. Unknown vertices terminate an unused-cell ray.
-            while walls != 0 {
-                let side = walls.trailing_zeros() as usize;
-                walls &= walls - 1;
-                let mut n = self.neighbor(q, side);
-                while self.shared.clue[n] != WALL && self.state(n) == WALL {
-                    n = self.neighbor(n, side);
-                }
-                if self.state(n) != WALL && self.state(n) != 0 && self.state(n) & 255 == id & 255 {
-                    self.fail_site(8);
-                    return;
-                }
+            if blocked {
+                self.fail_site(8);
+                return;
             }
             if forward == 0 {
                 if active(self.state(q)) {
@@ -2237,6 +2246,9 @@ impl<C: CutState> Board<C> {
         }
         self.contacts.clear();
         let (mut c, mut d) = (start, side);
+        // The next facing label is already tested by the contour step.
+        let mut q = self.neighbor(c, d);
+        let mut id = self.state(q);
         // Clockwise contour of the union of unit squares with state zero.
         // Concave corners step diagonally; holes form independent contours.
         loop {
@@ -2254,8 +2266,8 @@ impl<C: CutState> Board<C> {
             {
                 self.stats.contour_cells += 1;
             }
-            let q = self.neighbor(c, d);
-            let id = self.state(q);
+            debug_assert_eq!(q, self.neighbor(c, d));
+            debug_assert_eq!(id, self.state(q));
             let into = opposite(d);
             debug_assert_ne!(id, 0); // The side being traced faces an occupied cell.
             if id & INSIDE == 0 && self.edges(q) & (bit(into) << 4) == 0 {
@@ -2270,14 +2282,22 @@ impl<C: CutState> Board<C> {
             }
             let t = (d + 1) & 3;
             let n = self.neighbor(c, t);
-            if self.state(n) != 0 {
+            let next = self.state(n);
+            if next != 0 {
                 d = t;
+                q = n;
+                id = next;
             } else {
                 c = n;
                 let n = self.neighbor(c, d);
-                if self.state(n) == 0 {
+                let across = self.state(n);
+                if across == 0 {
+                    // A concave turn still faces the same occupied square.
                     c = n;
                     d = opposite(t);
+                } else {
+                    q = n;
+                    id = across;
                 }
             }
             if c == start && d == side {
