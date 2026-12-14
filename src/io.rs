@@ -67,6 +67,10 @@ impl Puzzle {
         if cells.len() != width * height {
             return Err("hints do not fill board".into());
         }
+        Self::from_numbered_cells(width, height, cells)
+    }
+
+    fn from_numbered_cells(width: usize, height: usize, mut cells: Vec<u16>) -> Result<(Self, Vec<u16>), String> {
         let mut ids = BTreeMap::new();
         let mut counts = Vec::new();
         let mut values = Vec::new();
@@ -99,6 +103,57 @@ impl Puzzle {
             },
             values,
         ))
+    }
+
+    /// Read a completed pzprv3 numlin save in the original board orientation.
+    pub fn decode_pzpr_answer(text: &str) -> Result<(Self, Vec<u16>, Vec<u8>), String> {
+        let mut rows = text.trim_start_matches('\u{feff}').lines().map(str::trim);
+        if rows.next() != Some("pzprv3") || rows.next() != Some("numlin") {
+            return Err("expected a pzprv3 numlin save".into());
+        }
+        fn dimension(row: Option<&str>) -> Result<usize, String> {
+            row.and_then(|s| s.parse().ok()).filter(|n| (1..=64).contains(n))
+                .ok_or_else(|| "invalid pzprv3 dimension (expected 1..64)".into())
+        }
+        let height = dimension(rows.next())?;
+        let width = dimension(rows.next())?;
+        let mut read_row = |length: usize| -> Result<Vec<&str>, String> {
+            let fields: Vec<_> = rows.next().ok_or("incomplete pzprv3 board")?.split_whitespace().collect();
+            if fields.len() != length { return Err("wrong pzprv3 row length".into()); }
+            Ok(fields)
+        };
+        let mut cells = Vec::with_capacity(width * height);
+        for _ in 0..height {
+            for field in read_row(width)? {
+                let clue = if field == "." { 0 } else {
+                    field.parse::<u16>().ok().filter(|n| *n > 0).ok_or("invalid numbered clue")?
+                };
+                cells.push(clue);
+            }
+        }
+        let (puzzle, values) = Self::from_numbered_cells(width, height, cells)?;
+        let mut links = vec![0; width * height];
+        // The first block joins left/right neighbors, the second joins up/down.
+        for (cols, count, offset, forward, back) in [
+            (width - 1, height, 1, 2, 8),
+            (width, height - 1, width, 4, 1),
+        ] {
+            for y in 0..count {
+                for (x, token) in read_row(cols)?.into_iter().enumerate() {
+                    match token {
+                        "1" => {
+                            let c = y * width + x;
+                            links[c] |= forward;
+                            links[c + offset] |= back;
+                        }
+                        "0" | "-1" => {}
+                        _ => return Err("invalid pzprv3 border (expected 0, 1 or -1)".into()),
+                    }
+                }
+            }
+        }
+        puzzle.validate_solution(&links)?;
+        Ok((puzzle, values, links))
     }
 
     /// The answer.js glyph set, with original clue values right aligned.

@@ -225,6 +225,10 @@ impl<C: CutState> Candidate<C> {
                     board.fail();
                     good = false;
                 }
+                if LIMITED && good && query.contact_period!=0 && board.periodic_contact(query) {
+                    if MEMO { memo.as_mut().unwrap().taint_open(); }
+                    good=false;
+                }
             },
             {},
             {},

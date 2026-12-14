@@ -4,6 +4,9 @@ use crate::stats::{
     W_RULE,
 };
 use crate::Puzzle;
+#[path = "periodic_contact.rs"]
+mod periodic_contact;
+pub use periodic_contact::contact_period_totals;
 #[path = "memo.rs"]
 mod memo;
 use memo::Memo;
@@ -287,6 +290,7 @@ struct Shared {
     stride: usize,
     offsets: [isize; 4],
     clue: Vec<u16>,
+    contact_starts: Vec<usize>,
     wedge: Vec<[u16; 4]>,
     southeast: Vec<bool>,
     southwest: Vec<bool>,
@@ -369,6 +373,8 @@ struct Board<C: CutState = NoCut> {
     moved_ends: Vec<(usize, u16)>,
     trail: Vec<u32>,
     choices: Vec<Choice>,
+    contact_next: u64,
+    contact_pair: Option<(usize,usize)>,
     cursor: u16,
     consistent: bool,
     boundary_cell_seen: Vec<u32>,
@@ -481,6 +487,7 @@ impl Shared {
             stride,
             offsets: [-(stride as isize), 1, stride as isize, -1],
             clue: vec![WALL; n],
+            contact_starts: Vec::new(),
             wedge: vec![[0; 4]; shortcut_cells],
             southeast: vec![false; shortcut_cells],
             southwest: vec![false; shortcut_cells],
@@ -489,7 +496,9 @@ impl Shared {
         };
         for y in 1..=p.height {
             for x in 1..=p.width {
-                s.clue[y * stride + x] = p.cells[(y - 1) * p.width + x - 1];
+                let c=y*stride+x;
+                s.clue[c] = p.cells[(y - 1) * p.width + x - 1];
+                if s.clue[c]!=0 { s.contact_starts.push(c); }
             }
         }
         if C::CONSTRAINED {
@@ -630,6 +639,8 @@ impl<C: CutState> Board<C> {
             moved_ends: Vec::new(),
             trail: Vec::with_capacity(n * 128),
             choices: Vec::with_capacity(n),
+            contact_next: 0,
+            contact_pair: None,
             cursor: 0,
             consistent: true,
             boundary_cell_seen: vec![0; n],

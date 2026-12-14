@@ -4,6 +4,9 @@ use super::*;
 /// Optional stopping conditions and conjunctive constraints for a native solve.
 #[derive(Clone, Debug, Default, PartialEq, Eq)]
 pub struct SolutionQuery {
+    /// Minimum step interval between partial-board contact checks (zero disables them).
+    pub contact_period: u64,
+    pub contact_recover: bool,
     pub max_solutions: Option<u64>,
     /// A valid solution in the format returned by `Puzzle::parse_answer_json`.
     pub known_solution: Option<Vec<u8>>,
@@ -14,7 +17,7 @@ pub struct SolutionQuery {
 
 impl SolutionQuery {
     pub fn is_empty(&self) -> bool {
-        self.max_solutions.is_none() && self.known_solution.is_none() && !self.constrained()
+        self.contact_period == 0 && self.max_solutions.is_none() && self.known_solution.is_none() && !self.constrained()
     }
 
     fn constrained(&self) -> bool {
@@ -23,6 +26,9 @@ impl SolutionQuery {
 
     /// Check coordinates, the limit, and the topology of the supplied answer.
     pub fn validate(&self, p: &Puzzle) -> Result<(), String> {
+        if self.contact_period != 0 && self.known_solution.is_some() {
+            return Err("known-solution reports alternative wirings; use the unfiltered query".into());
+        }
         if self.max_solutions == Some(0) {
             return Err("max-solutions must be a positive integer".into());
         }
